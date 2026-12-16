@@ -9,7 +9,7 @@ use \Firebase\JWT\Key;
 use Dotenv\Dotenv;
 
 $dotenv = Dotenv::createImmutable(__DIR__ . '/../../');
-$dotenv->load();
+$dotenv->safeLoad();
 
 $secretKey = $_ENV['JWT_AUTH_SECRET'] ?? null;
 
@@ -19,13 +19,20 @@ if (!$secretKey) {
     exit;
 }
 
-
-
 // --- AMBIL TOKEN DARI HEADER BEARER ---
 $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
-$oldRefreshToken = null;
+if (!$authHeader && function_exists('getallheaders')) {
+    $headers = getallheaders();
+    foreach ($headers as $key => $value) {
+        if (strtolower($key) === 'authorization') {
+            $authHeader = $value;
+            break;
+        }
+    }
+}
 
-if ($authHeader && preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+$oldRefreshToken = null;
+if ($authHeader && preg_match('/Bearer\s+(\S+)/i', $authHeader, $matches)) {
     $oldRefreshToken = $matches[1];
 }
 
@@ -37,36 +44,94 @@ if (!$oldRefreshToken) {
 
 try {
     $decoded = JWT::decode($oldRefreshToken, new Key($secretKey, 'HS256'));
-    $jti = $decoded->jti;
-    $userId = $decoded->sub;
+    $jti = $decoded->jti ?? null;
+    $userId = $decoded->sub ?? null;
+
+    if (!$jti || !$userId) {
+        throw new UnexpectedValueException("Payload refresh token tidak lengkap.");
+    }
+} catch (Exception $e) {
+    error_log("Refresh JWT Decode Error: " . $e->getMessage());
+    http_response_code(401);
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Sesi berakhir, silakan login kembali.'
+    ]);
+    $db->close();
+    exit;
+}
+
+$inTransaction = false;
+
+try {
+    $db->begin_transaction();
+    $inTransaction = true;
 
     $hashedOldToken = hash('sha256', $oldRefreshToken);
-    $stmt = $db->prepare("SELECT user_id FROM refresh_tokens WHERE jti = ? AND token_hash = ? AND is_revoked = 0 LIMIT 1");
+    $stmt = $db->prepare("SELECT user_id FROM refresh_tokens WHERE jti = ? AND token_hash = ? AND is_revoked = 0 LIMIT 1 FOR UPDATE");
+    if (!$stmt) {
+        throw new RuntimeException("DB prepare failed: " . $db->error);
+    }
     $stmt->bind_param("ss", $jti, $hashedOldToken);
     $stmt->execute();
     $res = $stmt->get_result();
     $tokenRow = $res->fetch_assoc();
+    $stmt->close();
 
     if (!$tokenRow) {
-        throw new Exception("Token tidak valid atau sudah digunakan.");
+        $db->rollback();
+        $inTransaction = false;
+        error_log("Refresh Error: Token tidak ditemukan atau sudah digunakan (user_id={$userId})");
+        http_response_code(401);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Sesi berakhir, silakan login kembali.'
+        ]);
+        $db->close();
+        exit;
     }
 
     $userStmt = $db->prepare("SELECT user_id, name, email, role FROM users WHERE user_id = ? LIMIT 1");
+    if (!$userStmt) {
+        throw new RuntimeException("DB prepare user failed: " . $db->error);
+    }
     $userStmt->bind_param("i", $userId);
     $userStmt->execute();
     $user = $userStmt->get_result()->fetch_assoc();
+    $userStmt->close();
 
     if (!$user) {
-        throw new Exception("User tidak ditemukan.");
+        $db->rollback();
+        $inTransaction = false;
+        http_response_code(401);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'User tidak ditemukan.'
+        ]);
+        $db->close();
+        exit;
     }
 
-    // ROTATION: Hapus token lama
+    // ROTATION: Hapus token lama dalam transaksi yang sama
     $delStmt = $db->prepare("DELETE FROM refresh_tokens WHERE jti = ?");
+    if (!$delStmt) {
+        throw new RuntimeException("DB prepare delete failed: " . $db->error);
+    }
     $delStmt->bind_param("s", $jti);
-    $delStmt->execute();
+    if (!$delStmt->execute()) {
+        $delStmt->close();
+        throw new RuntimeException("Gagal menghapus refresh token lama.");
+    }
+    $delStmt->close();
 
     // Generate & Save New Tokens
     $token = helperRefreshMethod($user, $secretKey, $db);
+    if (($token['status'] ?? 'error') !== 'success' || empty($token['access_token']) || empty($token['refresh_token'])) {
+        throw new RuntimeException($token['message'] ?? 'Gagal menyimpan token baru ke database.');
+    }
+
+    $db->commit();
+    $inTransaction = false;
 
     echo json_encode([
         'status' => 'success',
@@ -76,18 +141,15 @@ try {
     ]);
 
 } catch (Exception $e) {
-    // SECURITY: Jika terjadi anomali (misal token reuse), hapus semua sesi user ini
-    if (isset($userId)) {
-        $delAllStmt = $db->prepare("DELETE FROM refresh_tokens WHERE user_id = ?");
-        $delAllStmt->bind_param("i", $userId);
-        $delAllStmt->execute();
+    if ($inTransaction) {
+        $db->rollback();
     }
 
-    error_log("Refresh Error: " . $e->getMessage());
-    http_response_code(401);
+    error_log("Refresh Server Error: " . $e->getMessage());
+    http_response_code(500);
     echo json_encode([
         'status' => 'error',
-        'message' => 'Sesi berakhir, silakan login kembali.'
+        'message' => 'Terjadi gangguan server saat memperbarui sesi.'
     ]);
 }
 

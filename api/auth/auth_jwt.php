@@ -74,21 +74,22 @@ function generateToken($user, $secretKey, $db)
 
 function saveToDatabase($db, $userId, $tokenHash, $jti, $exp) {
     try {
-        // Konversi timestamp 'exp' dari JWT ke format DATETIME MySQL
-        $expiresAt = date('Y-m-d H:i:s', $exp);
-
         // Bersihkan token lama milik user ini yang sudah expired
         // Agar DB tidak penuh sampah tanpa mengganggu session aktif di device lain
         $cleanupSql = "DELETE FROM refresh_tokens WHERE user_id = ? AND expires_at < NOW()";
         $cleanStmt = $db->prepare($cleanupSql);
+        if (!$cleanStmt) {
+            throw new Exception("Prepare cleanup failed: " . $db->error);
+        }
         $cleanStmt->bind_param("i", $userId);
         $cleanStmt->execute();
         $cleanStmt->close();
 
+        // Gunakan FROM_UNIXTIME(?) agar timezone expires_at selalu sinkron dengan NOW() di MySQL
         $sql = "INSERT INTO refresh_tokens
                 (user_id, token_hash, jti, expires_at, is_revoked)
                 VALUES
-                (?, ?, ?, ?, 0)";
+                (?, ?, ?, FROM_UNIXTIME(?), 0)";
         
         $stmt = $db->prepare($sql);
 
@@ -98,10 +99,10 @@ function saveToDatabase($db, $userId, $tokenHash, $jti, $exp) {
 
         /**
          * bind_param menjelaskan tipe data:
-         * i = integer (untuk userId)
-         * s = string (untuk tokenHash, jti, dan expiresAt)
+         * i = integer (untuk userId dan exp)
+         * s = string (untuk tokenHash dan jti)
          */
-        $stmt->bind_param("isss", $userId, $tokenHash, $jti, $expiresAt);
+        $stmt->bind_param("issi", $userId, $tokenHash, $jti, $exp);
 
         $result = $stmt->execute();
         $stmt->close();
