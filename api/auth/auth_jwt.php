@@ -59,7 +59,7 @@ function generateToken($user, $secretKey, $db)
     $jti = bin2hex(random_bytes(32));
     $refreshPayload = [
         'iat' => $issuedAt,
-        'exp' => $issuedAt + (60 * 60 * 1), // (1 Jam)
+        'exp' => $issuedAt + (60 * 60 * 24), // (1 Hari)
         'iss' => $issuer,
         'jti' => $jti, // ID unik token ini
         'sub' => $user['user_id'],
