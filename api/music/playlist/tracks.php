@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/../song/bootstrap.php';
 
+/** @var mysqli $db */
+/** @var string $secretKey */
+
 header('Content-Type: application/json; charset=utf-8');
 
 try {
@@ -25,27 +28,21 @@ try {
         sendSongJsonError(422, 'invalid_ids', 'A valid playlist_id is required.');
     }
 
-    $songIds = [];
-    if ($method === 'POST') {
-        $songId = filter_var($input['song_id'] ?? null, FILTER_VALIDATE_INT);
-        if (!$songId || $songId <= 0) {
-            sendSongJsonError(422, 'invalid_ids', 'A valid song_id is required.');
-        }
-        $songIds = [(int) $songId];
-    } else {
-        $requestedIds = $input['song_ids'] ?? (isset($input['song_id']) ? [$input['song_id']] : []);
-        if (!is_array($requestedIds) || count($requestedIds) === 0 || count($requestedIds) > 500) {
-            sendSongJsonError(422, 'invalid_ids', 'Provide between 1 and 500 song ids.');
-        }
-        foreach ($requestedIds as $requestedId) {
-            $validId = filter_var($requestedId, FILTER_VALIDATE_INT);
-            if (!$validId || $validId <= 0) {
-                sendSongJsonError(422, 'invalid_ids', 'All song ids must be valid positive integers.');
-            }
-            $songIds[] = (int) $validId;
-        }
-        $songIds = array_values(array_unique($songIds));
+    $requestedIds = $input['song_ids'] ?? (isset($input['song_id']) ? [$input['song_id']] : []);
+    if (!is_array($requestedIds) || count($requestedIds) === 0 || count($requestedIds) > 500) {
+        sendSongJsonError(422, 'invalid_ids', 'Provide between 1 and 500 song ids.');
     }
+
+    $songIds = [];
+    foreach ($requestedIds as $requestedId) {
+        $validId = filter_var($requestedId, FILTER_VALIDATE_INT);
+        if (!$validId || $validId <= 0) {
+            sendSongJsonError(422, 'invalid_ids', 'All song ids must be valid positive integers.');
+        }
+        $songIds[] = (int) $validId;
+    }
+    $songIds = array_values(array_unique($songIds));
+    $isBulkRequest = isset($input['song_ids']) && is_array($input['song_ids']) && count($songIds) > 1;
 
     $db->begin_transaction();
     try {
@@ -66,37 +63,88 @@ try {
                 JOIN albums a ON a.uid = am.id_playlist
                 WHERE m.id_music = ? AND (a.is_private = 0 OR ? IN ('premium', 'admin'))
                 LIMIT 1");
-            $access->bind_param('is', $songId, $role);
-            $access->execute();
-            $canAdd = (bool) $access->get_result()->fetch_row();
-            $access->close();
-            if (!$canAdd) {
-                $db->rollback();
-                sendSongJsonError(404, 'song_not_found', 'Song not found or not available to this account.');
-            }
-
             $existing = $db->prepare('SELECT id_playlist_music FROM playlist_musics WHERE id_playlist = ? AND id_music = ? LIMIT 1');
-            $existing->bind_param('ii', $playlistId, $songId);
-            $existing->execute();
-            $alreadyAdded = (bool) $existing->get_result()->fetch_row();
-            $existing->close();
-            if ($alreadyAdded) {
-                $db->rollback();
-                sendSongJsonError(409, 'duplicate_song', 'Song is already in this playlist.');
+            $add = $db->prepare('INSERT INTO playlist_musics (id_music, id_playlist, created_at) VALUES (?, ?, NOW())');
+
+            $accessibleCount = 0;
+            $addedCount = 0;
+            $skippedDuplicateCount = 0;
+
+            foreach ($songIds as $songId) {
+                $access->bind_param('is', $songId, $role);
+                $access->execute();
+                $canAdd = (bool) $access->get_result()->fetch_row();
+                if (!$canAdd) {
+                    continue;
+                }
+                $accessibleCount++;
+
+                $existing->bind_param('ii', $playlistId, $songId);
+                $existing->execute();
+                $alreadyAdded = (bool) $existing->get_result()->fetch_row();
+                if ($alreadyAdded) {
+                    $skippedDuplicateCount++;
+                    continue;
+                }
+
+                $add->bind_param('ii', $songId, $playlistId);
+                if (!$add->execute()) {
+                    if ((int) $add->errno === 1062) {
+                        $skippedDuplicateCount++;
+                        continue;
+                    }
+                    $access->close();
+                    $existing->close();
+                    $add->close();
+                    $db->rollback();
+                    throw new RuntimeException('Could not add song to playlist.');
+                }
+                $addedCount++;
             }
 
-            $add = $db->prepare('INSERT INTO playlist_musics (id_music, id_playlist, created_at) VALUES (?, ?, NOW())');
-            $add->bind_param('ii', $songId, $playlistId);
-            if (!$add->execute()) {
-                $duplicate = (int) $add->errno === 1062;
-                $add->close();
-                $db->rollback();
-                if ($duplicate) sendSongJsonError(409, 'duplicate_song', 'Song is already in this playlist.');
-                throw new RuntimeException('Could not add song to playlist.');
-            }
+            $access->close();
+            $existing->close();
             $add->close();
+
+            if ($accessibleCount === 0) {
+                $db->rollback();
+                sendSongJsonError(
+                    404,
+                    'song_not_found',
+                    $isBulkRequest
+                        ? 'None of the selected songs are available to this account.'
+                        : 'Song not found or not available to this account.'
+                );
+            }
+
+            if ($addedCount === 0 && $skippedDuplicateCount > 0) {
+                $db->rollback();
+                sendSongJsonError(
+                    409,
+                    'duplicate_song',
+                    $isBulkRequest
+                        ? 'All selected songs are already in this playlist.'
+                        : 'Song is already in this playlist.'
+                );
+            }
+
             $db->commit();
-            echo json_encode(['status' => 'success', 'message' => 'Song added to playlist.']);
+
+            if ($addedCount === 1 && $skippedDuplicateCount === 0) {
+                $message = 'Song added to playlist.';
+            } elseif ($skippedDuplicateCount > 0) {
+                $addedLabel = $addedCount === 1 ? '1 song' : "$addedCount songs";
+                $message = "$addedLabel added to playlist ($skippedDuplicateCount already in playlist).";
+            } else {
+                $message = "$addedCount songs added to playlist.";
+            }
+
+            echo json_encode([
+                'status' => 'success',
+                'message' => $message,
+                'added_count' => $addedCount,
+                'skipped_count' => $skippedDuplicateCount,
+            ]);
             exit;
         }
 
