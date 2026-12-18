@@ -1,5 +1,9 @@
 RewriteEngine On
 
+# Preserve Authorization header on Apache / CGI / PHP-FPM
+RewriteCond %{HTTP:Authorization} ^(.*)
+RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+
 # Mobile API routes
 RewriteRule ^playlist/?$ music/playlist/playlist.php [L,QSA]
 RewriteRule ^pin_playlist/?$ music/playlist/pin_playlist.php [L,QSA]

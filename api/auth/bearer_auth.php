@@ -26,18 +26,26 @@ class BearerAuth
 
     public function validate($strict = true)
     {
-        $headers = getallheaders();
+        $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? null;
+        if (!$authHeader && function_exists('getallheaders')) {
+            $headers = getallheaders();
+            foreach ($headers as $key => $value) {
+                if (strtolower($key) === 'authorization') {
+                    $authHeader = $value;
+                    break;
+                }
+            }
+        }
 
         // Cek Header
-        if (!isset($headers['Authorization'])) {
+        if (!$authHeader) {
             if ($strict) {
                 $this->responseError("Unauthorized: Token missing");
             }
             return null; // Guest user
         }
 
-        $authHeader = $headers['Authorization'];
-        $token = str_replace('Bearer ', '', $authHeader);
+        $token = preg_replace('/^Bearer\s+/i', '', trim($authHeader));
 
         // Cek Token
         try {
