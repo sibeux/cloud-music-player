@@ -30,11 +30,21 @@ try {
         die();
     }
 
-    // Optional JWT for audio stream: guests can play public tracks (is_private = 0),
-    // while private tracks (is_private = 1) strictly require premium/admin role.
+    // Optional JWT for audio stream:
+    // - No Authorization header -> guest (role 'free'): allowed for public tracks (is_private = 0).
+    // - Authorization header present -> validate strictly so expired JWT returns 401 and triggers client refresh.
     $auth = new BearerAuth($secretKey);
-    $user = $auth->validate(false);
-    $role = isset($user['data']['role']) ? (string) $user['data']['role'] : 'free';
+    $hasAuthHeader = !empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
+    if (!$hasAuthHeader && function_exists('getallheaders')) {
+        foreach (getallheaders() as $headerKey => $headerValue) {
+            if (strtolower($headerKey) === 'authorization' && trim((string) $headerValue) !== '') {
+                $hasAuthHeader = true;
+                break;
+            }
+        }
+    }
+    $user = $auth->validate($hasAuthHeader);
+    $role = isset($user['data']['role']) ? strtolower(trim((string) $user['data']['role'])) : 'free';
 
     if ($musicId === null || !ctype_digit((string) $musicId) || (int) $musicId <= 0) {
         http_response_code(400);
