@@ -19,6 +19,10 @@ tags:
     description: User authentication, JWT tokens, and registration
   - name: Songs
     description: Song listing, filtering, search, and details
+  - name: Songs v2
+    description: Paginated song listing, lightweight track ID list, and batch metadata hydration for web
+  - name: Albums
+    description: Album explore, sidebar, recent albums, library, and pinning
   - name: Playlists
     description: User playlists and pinning
   - name: Favorites & Recents
@@ -27,6 +31,8 @@ tags:
     description: Artist listing and catalog
   - name: Streaming
     description: Audio streaming via Google Drive and Cloudflare Workers
+  - name: Admin
+    description: Admin-only user, catalog, and artist management endpoints
 
 paths:
   /health.php:
@@ -227,13 +233,196 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Song'
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Song'
         '400':
           description: Invalid or missing required parameters
         '401':
           description: Unauthorized access (for private playlists / recent)
+
+  /v2/music/songs/:
+    get:
+      tags:
+        - Songs v2
+      summary: Get paginated songs list (v2)
+      description: |
+        Cursor-paginated songs endpoint designed for web (large categories/playlists/albums).
+        Also accessible via `/api/v2/music/songs/index.php`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [category, playlist, album]
+          description: Source type of the songs
+        - name: uid
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: Positive integer ID for category, playlist, or album (category 6 = all)
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: Maximum number of songs returned per page
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Opaque base64url keyset cursor returned by `meta.next_cursor`
+        - name: include_total
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [0, 1]
+          description: Set to `1` to compute `meta.total` even when `cursor` is provided (always computed on first page)
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by song title, artist, or album name (category/playlist only)
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [default, id, title, alphabetical, artist, album, disc_number, date_added, newest, oldest]
+          description: Sort mode (category/playlist only)
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+          description: Sort direction
+      responses:
+        '200':
+          description: Paginated list of songs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SongsV2Response'
+        '400':
+          description: Invalid or missing parameters / mismatched cursor
+        '401':
+          description: Unauthorized (required for playlists)
+        '403':
+          description: Forbidden (private album requires premium/admin)
+        '404':
+          description: Album or playlist not found
+
+  /v2/music/songs/ids/:
+    get:
+      tags:
+        - Songs v2
+      summary: Get lightweight song ID list (v2)
+      description: |
+        Returns only an ordered array of integer `id_music` values for queue building and full-catalog shuffle.
+        Supports `ETag` / `If-None-Match` (`304 Not Modified`).
+        Also accessible via `/api/v2/music/songs/ids/index.php`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [category, playlist, album]
+          description: Source type
+        - name: uid
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: Positive integer ID for category, playlist, or album
+        - name: exclude_alac
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [0, 1]
+            default: 0
+          description: Set to `1` to exclude ALAC tracks unsupported by browsers
+      responses:
+        '200':
+          description: Ordered list of song IDs
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Weak/strong entity tag for conditional caching
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SongIdsV2Response'
+        '304':
+          description: Not Modified (matching `If-None-Match` ETag)
+        '400':
+          description: Invalid or missing parameters
+        '401':
+          description: Unauthorized (required for playlists)
+        '403':
+          description: Forbidden (private album requires premium/admin)
+        '404':
+          description: Album or playlist not found
+
+  /v2/music/songs/by-ids/:
+    post:
+      tags:
+        - Songs v2
+      summary: Batch fetch songs metadata by IDs (v2)
+      description: |
+        Hydrates full song metadata for up to 100 unique `id_music` values.
+        Preserves the exact order of requested IDs and filters out private albums for unauthorized roles.
+        Also accessible via `/api/v2/music/songs/by-ids/index.php`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ids
+              properties:
+                ids:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: integer
+                  example: [4821, 912, 20394]
+      responses:
+        '200':
+          description: Songs metadata in the requested order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SongsByIdsV2Response'
+        '400':
+          description: Invalid payload or more than 100 unique IDs requested
 
   /playlist:
     get:
@@ -311,6 +500,446 @@ paths:
         '200':
           description: Playback recorded
 
+  /music/playlist/crud.php:
+    get:
+      tags:
+        - Playlists
+      summary: List user playlists
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: song_id
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: If provided, each playlist includes `contains_song` boolean for this song
+      responses:
+        '200':
+          description: User playlists
+        '401':
+          description: Authentication required
+    post:
+      tags:
+        - Playlists
+      summary: Create playlist
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  maxLength: 255
+      responses:
+        '201':
+          description: Playlist created
+        '401':
+          description: Authentication required
+        '422':
+          description: Invalid playlist title
+    patch:
+      tags:
+        - Playlists
+      summary: Update playlist (also supports PUT)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, title]
+              properties:
+                id:
+                  type: integer
+                title:
+                  type: string
+                  maxLength: 255
+                cover:
+                  type: string
+                  maxLength: 2048
+      responses:
+        '200':
+          description: Playlist updated
+        '401':
+          description: Authentication required
+        '404':
+          description: Playlist not found
+        '422':
+          description: Invalid payload
+    delete:
+      tags:
+        - Playlists
+      summary: Delete playlist and its track associations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Playlist deleted
+        '401':
+          description: Authentication required
+        '404':
+          description: Playlist not found
+
+  /music/playlist/tracks.php:
+    post:
+      tags:
+        - Playlists
+      summary: Add song(s) to playlist
+      description: Accepts a single `song_id` or `song_ids` array (1..500 unique positive integers).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playlist_id]
+              properties:
+                playlist_id:
+                  type: integer
+                song_id:
+                  type: integer
+                song_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: Songs added (or skipped if duplicates)
+        '401':
+          description: Authentication required
+        '404':
+          description: Playlist or accessible song not found
+        '422':
+          description: Invalid playlist_id or song ids
+    delete:
+      tags:
+        - Playlists
+      summary: Remove song(s) from playlist
+      description: Accepts a single `song_id` or `song_ids` array (1..500 unique positive integers).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [playlist_id]
+              properties:
+                playlist_id:
+                  type: integer
+                song_id:
+                  type: integer
+                song_ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: Songs removed from playlist
+        '401':
+          description: Authentication required
+        '404':
+          description: Playlist not found
+        '422':
+          description: Invalid playlist_id or song ids
+
+  /music/artist/index.php:
+    get:
+      tags:
+        - Artists
+      summary: Get artist detail and albums
+      description: Returns artist metadata and accessible albums (private albums only for premium/admin).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: Artist ID
+      responses:
+        '200':
+          description: Artist detail (`data.artist`, `data.albums`)
+        '400':
+          description: Invalid artist ID
+        '404':
+          description: Artist not found
+
+  /admin/users/index.php:
+    get:
+      tags:
+        - Admin
+      summary: List all users
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Users list
+        '403':
+          description: Admin access required
+    patch:
+      tags:
+        - Admin
+      summary: Change user role
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, role]
+              properties:
+                user_id:
+                  type: integer
+                role:
+                  type: string
+                  example: premium
+      responses:
+        '200':
+          description: User role updated
+        '403':
+          description: Admin access required
+
+  /admin/catalog/index.php:
+    get:
+      tags:
+        - Admin
+      summary: Get catalog albums and categories
+      description: Pass `album_id` to inspect a single album with its `category_ids` and available categories.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: album_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Catalog data
+        '400':
+          description: Invalid album_id
+        '403':
+          description: Admin access required
+        '404':
+          description: Album not found
+    patch:
+      tags:
+        - Admin
+      summary: Update album or category catalog metadata
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, id, name]
+              properties:
+                type:
+                  type: string
+                  enum: [album, category]
+                id:
+                  type: integer
+                name:
+                  type: string
+                  maxLength: 255
+                author:
+                  type: string
+                cover:
+                  type: string
+                  maxLength: 2048
+                have_disc:
+                  type: boolean
+                is_private:
+                  type: boolean
+                category_ids:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: Catalog item updated
+        '403':
+          description: Admin access required
+        '422':
+          description: Invalid catalog data
+
+  /admin/artists/edit.php:
+    get:
+      tags:
+        - Admin
+      summary: Preview artist rename
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: artist_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Artist rename preview with `preview_token`
+        '404':
+          description: Artist not found
+        '409':
+          description: Album credit needs review
+    patch:
+      tags:
+        - Admin
+      summary: Rename artist (requires preview_token)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [artist_id, name, expected_name, preview_token]
+              properties:
+                artist_id:
+                  type: integer
+                name:
+                  type: string
+                  maxLength: 255
+                expected_name:
+                  type: string
+                preview_token:
+                  type: string
+      responses:
+        '200':
+          description: Artist renamed
+        '409':
+          description: Preview stale or duplicate artist name
+        '422':
+          description: Invalid input
+
+  /admin/artists/merge.php:
+    get:
+      tags:
+        - Admin
+      summary: Preview artist merge
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: source_artist_id
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: target_artist_id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Merge preview data
+    post:
+      tags:
+        - Admin
+      summary: Merge source artist into target artist
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_artist_id, target_artist_id, confirm_source_name]
+              properties:
+                source_artist_id:
+                  type: integer
+                target_artist_id:
+                  type: integer
+                confirm_source_name:
+                  type: string
+      responses:
+        '200':
+          description: Artists merged successfully
+
+  /admin/artists/split.php:
+    get:
+      tags:
+        - Admin
+      summary: Preview artist split
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: source_artist_id
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Split preview data with `preview_token`
+    post:
+      tags:
+        - Admin
+      summary: Split source artist into multiple target artists
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_artist_id, target_names, expected_song_count, expected_album_count, preview_token]
+              properties:
+                source_artist_id:
+                  type: integer
+                target_names:
+                  type: array
+                  minItems: 2
+                  items:
+                    type: string
+                expected_song_count:
+                  type: integer
+                expected_album_count:
+                  type: integer
+                preview_token:
+                  type: string
+      responses:
+        '200':
+          description: Artist split completed
+        '409':
+          description: Preview stale or ambiguous target
+        '422':
+          description: Invalid split payload
+
   /music/album/explore:
     get:
       tags:
@@ -346,13 +975,200 @@ paths:
             minimum: 1
             maximum: 50
           description: Number of albums to fetch per batch.
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter albums by keyword.
+        - name: sort_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [default, alphabetical, created]
+          description: Sort field (category_id requests).
+        - name: sort_direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+          description: Sort direction.
       responses:
         '200':
           description: Explore albums data with keyset pagination
         '400':
-          description: Invalid category ID requested
+          description: Invalid category ID or sort field requested
         '405':
           description: Method not allowed
+
+  /music/album/sidebar.php:
+    get:
+      tags:
+        - Albums
+      summary: Get sidebar library data
+      description: Returns categories, user playlists, and saved library albums for the dashboard sidebar.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Sidebar data (`data.category`, `data.playlist`, `data.album`)
+
+  /music/album/recent.php:
+    get:
+      tags:
+        - Albums
+      summary: Get recently played albums
+      description: Returns up to 30 recently played albums for the authenticated user (empty array if unauthenticated).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 30
+      responses:
+        '200':
+          description: Recently played albums (`data.albums`)
+        '405':
+          description: Method not allowed
+
+  /music/album/library.php:
+    post:
+      tags:
+        - Albums
+      summary: Add album to user library
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [album_id]
+              properties:
+                album_id:
+                  type: integer
+                  example: 42
+      responses:
+        '200':
+          description: Album added to library
+        '401':
+          description: Authentication required
+        '404':
+          description: Album not found or inaccessible
+    delete:
+      tags:
+        - Albums
+      summary: Remove album from user library
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: album_id
+          in: query
+          required: false
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                album_id:
+                  type: integer
+                  example: 42
+      responses:
+        '200':
+          description: Album removed from library
+        '401':
+          description: Authentication required
+
+  /music/album/pin/index.php:
+    get:
+      tags:
+        - Albums
+      summary: Check pin status for album/playlist/category
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: albumId
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: albumType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [album, playlist, category]
+            default: album
+      responses:
+        '200':
+          description: Pin status (`data.pinned`)
+        '422':
+          description: Invalid pinnable item
+    post:
+      tags:
+        - Albums
+      summary: Pin album, playlist, or category
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [albumId, albumType]
+              properties:
+                albumId:
+                  type: integer
+                  example: 42
+                albumType:
+                  type: string
+                  enum: [album, playlist, category]
+                  example: album
+      responses:
+        '200':
+          description: Item pinned
+        '422':
+          description: Invalid pinnable item
+    delete:
+      tags:
+        - Albums
+      summary: Unpin album, playlist, or category
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: albumId
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: albumType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [album, playlist, category]
+            default: album
+      responses:
+        '200':
+          description: Item unpinned
+        '422':
+          description: Invalid pinnable item
 
   /music/artist/all:
     get:
@@ -404,30 +1220,144 @@ components:
         artist:
           type: string
           example: Ludwig van Beethoven
-        album:
-          type: string
-          example: Classical Masterpieces
+        artists:
+          type: array
+          items:
+            type: object
+            properties:
+              id_artist:
+                type: integer
+                example: 7
+              name:
+                type: string
+                example: Ludwig van Beethoven
         cover:
           type: string
           example: cover_101.jpg
-        favorite:
+        disc_number:
           type: integer
           example: 1
+        album:
+          type: string
+          example: Classical Masterpieces
+        metadata_id_music:
+          type: integer
+          nullable: true
+          example: 101
         codec_name:
           type: string
+          nullable: true
           example: flac
         music_quality:
           type: string
+          nullable: true
           example: Hi-Res Lossless
         sample_rate:
-          type: integer
-          example: 96000
+          type: string
+          nullable: true
+          example: '96000'
         bit_rate:
-          type: integer
-          example: 2450000
+          type: string
+          nullable: true
+          example: '2450000'
+        bits_per_raw_sample:
+          type: string
+          nullable: true
+          example: '24'
         bg_color:
           type: string
+          nullable: true
           example: '#1a1a2e'
         text_color:
           type: string
+          nullable: true
           example: '#eaeaea'
+        cache_music_id:
+          type: integer
+          nullable: true
+          example: 101
+        played_at:
+          type: string
+          nullable: true
+          description: Present for recent/history songs
+        source_album_id:
+          type: integer
+          nullable: true
+          description: Present for recent/history songs
+        source_album_type:
+          type: string
+          nullable: true
+          description: Present for recent/history songs
+        linked_album_id:
+          type: integer
+          nullable: true
+          description: Present for recent/history songs
+
+    SongsV2Meta:
+      type: object
+      properties:
+        limit:
+          type: integer
+          example: 50
+        has_more:
+          type: boolean
+          example: true
+        next_cursor:
+          type: string
+          nullable: true
+          example: eyJ0eXBlIjoiY2F0ZWdvcnkiLCJzb3J0IjoiaWQiLCJvcmRlciI6ImFzYyIsImlkIjoxMDV9
+        total:
+          type: integer
+          nullable: true
+          example: 24150
+
+    SongsV2Response:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Song'
+        meta:
+          $ref: '#/components/schemas/SongsV2Meta'
+
+    SongIdsV2Response:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: array
+          items:
+            type: integer
+          example: [12, 48, 91, 50012]
+        meta:
+          type: object
+          properties:
+            total:
+              type: integer
+              example: 24150
+
+    SongsByIdsV2Response:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Song'
+        meta:
+          type: object
+          properties:
+            requested:
+              type: integer
+              example: 3
+            returned:
+              type: integer
+              example: 3
