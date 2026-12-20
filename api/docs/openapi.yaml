@@ -1187,7 +1187,7 @@ paths:
       summary: Stream audio track
       description: Resolves and streams music audio from storage or Google Drive with HMAC token.
       parameters:
-        - name: id
+        - name: music_id
           in: query
           required: true
           schema:
@@ -1195,9 +1195,15 @@ paths:
           description: ID of the music file
       responses:
         '200':
-          description: Audio stream (audio/mpeg, audio/flac, etc.)
+          description: Stream URL JSON payload (or image proxy/redirect for file_type=image)
         '206':
           description: Partial content audio stream for range requests
+        '400':
+          description: Invalid or missing music_id / cover_url parameter
+        '403':
+          description: Forbidden for private tracks without premium/admin role
+        '404':
+          description: Track or audio source not found
 
 components:
   securitySchemes:

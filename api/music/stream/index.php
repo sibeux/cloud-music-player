@@ -22,7 +22,16 @@ try {
     $fileType = isset($_GET['file_type']) ? $_GET['file_type'] : "audio";
 
     if ($fileType === "image") {
-        $coverUrl = urlFormatter($_GET['cover_url'] ?? '');
+        $rawCoverUrl = trim((string) ($_GET['cover_url'] ?? ''));
+        if ($rawCoverUrl === '') {
+            http_response_code(400);
+            echo json_encode([
+                "status" => "error",
+                "message" => "Parameter 'cover_url' wajib diisi untuk file_type=image."
+            ]);
+            exit;
+        }
+        $coverUrl = urlFormatter($rawCoverUrl);
         // Untuk fallback Backward Compatibility
         if ($coverUrl['type'] == 'gdrive') {
             streamingMusicFromGdrive($db, "111", $coverUrl['url'], "image", $allApiData, $ffprobePath);
@@ -30,6 +39,14 @@ try {
             $cleanPath = str_replace(' ', '%20', $coverUrl['url']);
             header("Location: https://cdn.sibeux.my.id" . $cleanPath, true, 302);
         } else {
+            if (empty(trim((string) ($coverUrl['url'] ?? '')))) {
+                http_response_code(400);
+                echo json_encode([
+                    "status" => "error",
+                    "message" => "Parameter 'cover_url' tidak valid."
+                ]);
+                exit;
+            }
             header("Location: " . $coverUrl['url'], true, 302);
         }
         die();
@@ -90,6 +107,15 @@ try {
         echo json_encode([
             "status" => "error",
             "message" => "Anda tidak memiliki akses untuk memutar lagu ini."
+        ]);
+        exit;
+    }
+
+    if (empty(trim((string) ($music['link_gdrive'] ?? '')))) {
+        http_response_code(404);
+        echo json_encode([
+            "status" => "error",
+            "message" => "Sumber audio lagu tidak ditemukan."
         ]);
         exit;
     }
