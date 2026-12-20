@@ -12,6 +12,11 @@ require_once __DIR__ . '/../../get_hmac_token.php';
 /** @var array $allApiData */
 /** @var string|null $ffprobePath */
 
+// get_hmac_token.php overwrites global $secretKey with CF_WORKER_SECRET,
+// so keep JWT_AUTH_SECRET and CF_WORKER_SECRET explicitly separate.
+$jwtSecretKey = (string) ($_ENV['JWT_AUTH_SECRET'] ?? '');
+$cfWorkerSecret = (string) ($_ENV['CF_WORKER_SECRET'] ?? $secretKey);
+
 try {
     $musicId = isset($_GET['music_id']) ? $_GET['music_id'] : null;
     $fileType = isset($_GET['file_type']) ? $_GET['file_type'] : "audio";
@@ -33,7 +38,7 @@ try {
     // Optional JWT for audio stream:
     // - No Authorization header -> guest (role 'free'): allowed for public tracks (is_private = 0).
     // - Authorization header present -> validate strictly so expired JWT returns 401 and triggers client refresh.
-    $auth = new BearerAuth($secretKey);
+    $auth = new BearerAuth($jwtSecretKey);
     $hasAuthHeader = !empty($_SERVER['HTTP_AUTHORIZATION']) || !empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']);
     if (!$hasAuthHeader && function_exists('getallheaders')) {
         foreach (getallheaders() as $headerKey => $headerValue) {
@@ -94,7 +99,7 @@ try {
         streamingMusicFromGdrive($db, $musicId, $musicUrl['url'], $fileType, $allApiData);
     } else if ($musicUrl['type'] == 'cdncloudflare') {
         $path = str_replace("cdncloudflare", '', $musicUrl['url']);
-        streamMusicFromCF($secretKey, $path, $musicId);
+        streamMusicFromCF($cfWorkerSecret, $path, $musicId);
     } else {
         outputJson([
             "success" => true,
