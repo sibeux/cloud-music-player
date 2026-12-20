@@ -7,6 +7,11 @@ require_once __DIR__ . '/../../../database/db.php';
 require_once __DIR__ . '/../../stream_drive.php'; // utils dipanggil via stream_drive.php
 require_once __DIR__ . '/../../get_hmac_token.php';
 
+/** @var mysqli $db */
+/** @var string $secretKey */
+/** @var array $allApiData */
+/** @var string|null $ffprobePath */
+
 try {
     $musicId = isset($_GET['music_id']) ? $_GET['music_id'] : null;
     $fileType = isset($_GET['file_type']) ? $_GET['file_type'] : "audio";
@@ -25,12 +30,28 @@ try {
         die();
     }
 
-    // $sql = "SELECT m.link_gdrive, a.is_private 
-    $sql = "SELECT m.link_gdrive 
+    // Optional JWT for audio stream: guests can play public tracks (is_private = 0),
+    // while private tracks (is_private = 1) strictly require premium/admin role.
+    $auth = new BearerAuth($secretKey);
+    $user = $auth->validate(false);
+    $role = isset($user['data']['role']) ? (string) $user['data']['role'] : 'free';
+
+    if ($musicId === null || !ctype_digit((string) $musicId) || (int) $musicId <= 0) {
+        http_response_code(400);
+        echo json_encode([
+            "status" => "error",
+            "message" => "Parameter 'music_id' wajib berupa integer positif."
+        ]);
+        exit;
+    }
+    $musicId = (int) $musicId;
+
+    $sql = "SELECT m.link_gdrive, MIN(a.is_private) AS is_private
             FROM musics m
-            -- JOIN album_musics am ON m.id_music = am.id_music
-            -- JOIN albums a ON am.id_playlist = a.uid
-            WHERE m.id_music = ? 
+            LEFT JOIN album_musics am ON m.id_music = am.id_music
+            LEFT JOIN albums a ON am.id_playlist = a.uid
+            WHERE m.id_music = ?
+            GROUP BY m.id_music, m.link_gdrive
             LIMIT 1;";
 
     $stmt = $db->prepare($sql);
@@ -39,6 +60,24 @@ try {
     $result = $stmt->get_result();
     $music = $result->fetch_assoc();
     $stmt->close();
+
+    if (!$music) {
+        http_response_code(404);
+        echo json_encode([
+            "status" => "error",
+            "message" => "Lagu tidak ditemukan."
+        ]);
+        exit;
+    }
+
+    if ((int) ($music['is_private'] ?? 1) === 1 && !in_array($role, ['premium', 'admin'], true)) {
+        http_response_code(403);
+        echo json_encode([
+            "status" => "error",
+            "message" => "Anda tidak memiliki akses untuk memutar lagu ini."
+        ]);
+        exit;
+    }
 
     $musicUrl = urlFormatter($music['link_gdrive']);
     if ($musicUrl['type'] == 'gdrive') {
