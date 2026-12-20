@@ -23,11 +23,8 @@ function getSongsByCategoryV2(
 
     // Kategori 6 adalah kategori "All" / tampilkan semua lagu
     if ($categoryId !== '6') {
-        $joinCategory = '
-            JOIN category_albums ca ON ca.album_id = a.uid
-            JOIN categories c ON c.category_id = ca.category_id
-        ';
-        $whereCategory = 'c.category_id = ?';
+        $joinCategory = 'JOIN category_albums ca ON ca.album_id = a.uid';
+        $whereCategory = 'ca.category_id = ?';
         $baseParams[] = (int) $categoryId;
         $baseTypes .= 'i';
     }
@@ -130,22 +127,30 @@ function getSongsByCategoryV2(
     $params[] = $fetchLimit;
     $types .= 'i';
 
+    // Deferred join: sort & LIMIT 51 pada tabel inti saja, baru JOIN tabel berat untuk 51 baris terpilih
     $query = "SELECT
         m.id_music, m.title, m.artist, m.cover, m.disc_number,
         a.name AS album,
         mm.metadata_id_music, mm.codec_name, mm.music_quality, mm.sample_rate, mm.bit_rate, mm.bits_per_raw_sample,
         dc.bg_color, dc.text_color,
         cache_musics.cache_music_id
-        FROM musics m
+        FROM (
+            SELECT m.id_music
+            FROM musics m
+            JOIN album_musics am ON am.id_music = m.id_music
+            JOIN albums a ON am.id_playlist = a.uid
+            $joinCategory
+            WHERE $whereCategory AND $privacyCondition $searchClause $cursorClause
+            ORDER BY $orderBy
+            LIMIT ?
+        ) page
+        JOIN musics m ON m.id_music = page.id_music
         JOIN album_musics am ON am.id_music = m.id_music
         JOIN albums a ON am.id_playlist = a.uid
-        $joinCategory
         LEFT JOIN metadata_musics mm ON m.id_music = mm.metadata_id_music
         LEFT JOIN cache_musics ON m.id_music = cache_musics.cache_music_id
         LEFT JOIN dominant_colors dc ON m.cover = dc.image_url
-        WHERE $whereCategory AND $privacyCondition $searchClause $cursorClause
-        ORDER BY $orderBy
-        LIMIT ?";
+        ORDER BY $orderBy";
 
     $stmt = $db->prepare($query);
     $stmt->bind_param($types, ...$params);
