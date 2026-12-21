@@ -1,9 +1,35 @@
 <?php
 
-function get_album($db, $userId, $role = 'free', $search = '')
+function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = null, int $offset = 0, string $sort = 'uid')
 {
     // Premium dan admin melihat semua album; free hanya melihat album publik.
     $privacyCondition = in_array($role, ['premium', 'admin'], true) ? '1=1' : 'a.is_private = 0';
+
+    $sortNormalized = strtolower(trim($sort));
+    if ($sortNormalized === 'title' || $sortNormalized === 'alphabetical') {
+        $orderBy = "pin_at IS NULL ASC,
+        pin_at ASC,
+        LOWER(name) ASC,
+        uid DESC";
+    } else {
+        $orderBy = "pin_at IS NULL ASC,
+        pin_at ASC,
+        GREATEST(
+            COALESCE(played_at, '1000-01-01'),
+            COALESCE(created_at, '1000-01-01')
+        ) DESC,
+        uid DESC";
+    }
+
+    $paginationSql = '';
+    $types = "iisss";
+    $params = [$userId, $userId, $search, $search, $search];
+    if ($limit !== null && $limit > 0) {
+        $paginationSql = " LIMIT ? OFFSET ?";
+        $types .= "ii";
+        $params[] = $limit;
+        $params[] = max(0, $offset);
+    }
 
     $query = "SELECT *
     FROM (
@@ -42,15 +68,10 @@ function get_album($db, $userId, $role = 'free', $search = '')
             )
     ) AS albums_sorted
     ORDER BY
-        pin_at IS NULL ASC,
-        pin_at ASC,
-        GREATEST(
-            COALESCE(played_at, '1000-01-01'),
-            COALESCE(created_at, '1000-01-01')
-        ) DESC;";
+        $orderBy$paginationSql;";
 
     $stmt = $db->prepare($query);
-    $stmt->bind_param("iisss", $userId, $userId, $search, $search, $search);
+    $stmt->bind_param($types, ...$params);
     $stmt->execute();
     $result = $stmt->get_result();
     // Pakai while agar semua data bisa masuk ke array
