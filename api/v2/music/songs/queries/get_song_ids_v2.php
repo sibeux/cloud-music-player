@@ -50,16 +50,19 @@ function getSongIdsV2(
     } elseif ($type === 'playlist') {
         $playlistId = (int) $uid;
         verifyV2PlaylistAccess($db, $playlistId, $userId);
+        $privacyCondition = buildV2PrivacyCondition($role);
 
         $params = [$playlistId, $userId];
         $types = 'ii';
 
         $query = "SELECT m.id_music
             FROM musics m
+            JOIN album_musics am ON am.id_music = m.id_music
+            JOIN albums a ON am.id_playlist = a.uid
             JOIN playlist_musics pm ON pm.id_music = m.id_music
             JOIN playlists p ON p.playlist_id = pm.id_playlist
             $metadataJoin
-            WHERE pm.id_playlist = ? AND p.user_id = ? $alacFilter
+            WHERE pm.id_playlist = ? AND p.user_id = ? AND $privacyCondition $alacFilter
             ORDER BY pm.created_at ASC, pm.id_playlist_music ASC";
     } elseif ($type === 'album') {
         $albumId = (int) $uid;
