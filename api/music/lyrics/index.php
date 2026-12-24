@@ -6,18 +6,31 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: 0');
 
-const ALLOWED_LYRICS_STATUSES = ['word_synced', 'synced', 'plain', 'instrumental', 'not_found'];
-const MAX_OFFSET_MS = 60000;
-const MAX_LYRICS_BYTES = 512000; // 500 KB
+define('ALLOWED_LYRICS_STATUSES', ['word_synced', 'synced', 'plain', 'instrumental', 'not_found']);
+define('MAX_OFFSET_MS', 60000);
+define('MAX_LYRICS_BYTES', 512000); // 500 KB
 
-function sendLyricsJson($payload, $statusCode = 200)
+function getLyricsDb(): mysqli
+{
+    global $db;
+    return $db;
+}
+
+function getLyricsSecretKey(): string
+{
+    global $secretKey;
+    return (string) $secretKey;
+}
+
+function sendLyricsJson(array $payload, int $statusCode = 200): void
 {
     http_response_code($statusCode);
+    header('Content-Type: application/json; charset=utf-8');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
 
-function sendLyricsError($statusCode, $errorCode, $message)
+function sendLyricsError(int $statusCode, string $errorCode, string $message): void
 {
     sendLyricsJson([
         'status' => 'error',
@@ -26,7 +39,7 @@ function sendLyricsError($statusCode, $errorCode, $message)
     ], $statusCode);
 }
 
-function detectLyricsStatus($syncedLyrics, $plainLyrics)
+function detectLyricsStatus(?string $syncedLyrics, ?string $plainLyrics): string
 {
     if ($syncedLyrics !== null && $syncedLyrics !== '') {
         if (preg_match('/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/', $syncedLyrics)) {
@@ -44,12 +57,17 @@ function detectLyricsStatus($syncedLyrics, $plainLyrics)
     return 'not_found';
 }
 
-function ensureMusicExists($db, $musicId)
+function ensureMusicExists(mysqli $db, int $musicId): void
 {
     $stmt = $db->prepare('SELECT id_music FROM musics WHERE id_music = ? LIMIT 1');
+    if (!$stmt) {
+        throw new RuntimeException('Failed to prepare music lookup query: ' . $db->error);
+    }
+
     $stmt->bind_param('i', $musicId);
     $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
     $stmt->close();
 
     if (!$row) {
@@ -57,11 +75,11 @@ function ensureMusicExists($db, $musicId)
     }
 }
 
-function formatLyricsRecord($musicId, $row)
+function formatLyricsRecord(int $musicId, ?array $row): array
 {
     if (!$row) {
         return [
-            'music_id' => (int) $musicId,
+            'music_id' => $musicId,
             'status' => 'not_found',
             'synced_lyrics' => null,
             'plain_lyrics' => null,
@@ -84,7 +102,7 @@ function formatLyricsRecord($musicId, $row)
     ];
 }
 
-function fetchLyricsRecord($db, $musicId)
+function fetchLyricsRecord(mysqli $db, int $musicId): array
 {
     $stmt = $db->prepare(
         'SELECT music_id, status, synced_lyrics, plain_lyrics, offset_ms, source, is_locked, updated_at
@@ -92,45 +110,56 @@ function fetchLyricsRecord($db, $musicId)
          WHERE music_id = ?
          LIMIT 1'
     );
+    if (!$stmt) {
+        throw new RuntimeException('Failed to prepare lyrics lookup query: ' . $db->error);
+    }
+
     $stmt->bind_param('i', $musicId);
     $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
     $stmt->close();
 
-    return formatLyricsRecord($musicId, $row);
+    return formatLyricsRecord($musicId, $row ?: null);
 }
 
+$lyricsDb = null;
+
 try {
+    $lyricsDb = getLyricsDb();
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
     if ($method === 'GET') {
         $rawMusicId = $_GET['music_id'] ?? null;
-        $musicId = filter_var($rawMusicId, FILTER_VALIDATE_INT);
-        if (!$musicId || $musicId < 1) {
+        $parsedId = filter_var($rawMusicId, FILTER_VALIDATE_INT);
+        if ($parsedId === false || (int) $parsedId < 1) {
             sendLyricsError(400, 'invalid_music_id', "Parameter 'music_id' must be a positive integer.");
         }
+        $musicId = (int) $parsedId;
 
-        ensureMusicExists($db, $musicId);
-        $data = fetchLyricsRecord($db, $musicId);
+        ensureMusicExists($lyricsDb, $musicId);
+        $data = fetchLyricsRecord($lyricsDb, $musicId);
 
         sendLyricsJson([
             'status' => 'success',
             'data' => $data,
         ]);
     } elseif ($method === 'PUT') {
-        requireAdminUser($db, $secretKey);
+        requireAdminUser($lyricsDb, getLyricsSecretKey());
 
-        $input = json_decode(file_get_contents('php://input'), true);
+        $rawBody = file_get_contents('php://input');
+        $input = json_decode($rawBody !== false ? $rawBody : '', true);
         if (!is_array($input)) {
             sendLyricsError(400, 'invalid_json', 'Send a valid JSON body.');
         }
 
-        $musicId = filter_var($input['music_id'] ?? null, FILTER_VALIDATE_INT);
-        if (!$musicId || $musicId < 1) {
+        $parsedId = filter_var($input['music_id'] ?? null, FILTER_VALIDATE_INT);
+        if ($parsedId === false || (int) $parsedId < 1) {
             sendLyricsError(422, 'invalid_music_id', "Field 'music_id' must be a positive integer.");
         }
+        $musicId = (int) $parsedId;
 
-        ensureMusicExists($db, $musicId);
+        ensureMusicExists($lyricsDb, $musicId);
 
         $syncedLyrics = array_key_exists('synced_lyrics', $input) && is_string($input['synced_lyrics'])
             ? trim($input['synced_lyrics'])
@@ -169,7 +198,7 @@ try {
         $offsetMs = 0;
         if (array_key_exists('offset_ms', $input) && $input['offset_ms'] !== null) {
             $parsedOffset = filter_var($input['offset_ms'], FILTER_VALIDATE_INT);
-            if ($parsedOffset === false || $parsedOffset < -MAX_OFFSET_MS || $parsedOffset > MAX_OFFSET_MS) {
+            if ($parsedOffset === false || (int) $parsedOffset < -MAX_OFFSET_MS || (int) $parsedOffset > MAX_OFFSET_MS) {
                 sendLyricsError(422, 'invalid_offset_ms', 'offset_ms must be an integer between -60000 and 60000.');
             }
             $offsetMs = (int) $parsedOffset;
@@ -186,7 +215,7 @@ try {
             ? ((bool) $input['is_locked'] ? 1 : 0)
             : 1;
 
-        $stmt = $db->prepare(
+        $stmt = $lyricsDb->prepare(
             'INSERT INTO cybeat_music_lyrics (music_id, status, synced_lyrics, plain_lyrics, offset_ms, source, is_locked)
              VALUES (?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
@@ -197,25 +226,34 @@ try {
                source = VALUES(source),
                is_locked = VALUES(is_locked)'
         );
+        if (!$stmt) {
+            throw new RuntimeException('Failed to prepare lyrics upsert query: ' . $lyricsDb->error);
+        }
+
         $stmt->bind_param('isssisi', $musicId, $status, $syncedLyrics, $plainLyrics, $offsetMs, $source, $isLocked);
         $stmt->execute();
         $stmt->close();
 
-        $saved = fetchLyricsRecord($db, $musicId);
+        $saved = fetchLyricsRecord($lyricsDb, $musicId);
         sendLyricsJson([
             'status' => 'success',
             'data' => $saved,
         ]);
     } elseif ($method === 'DELETE') {
-        requireAdminUser($db, $secretKey);
+        requireAdminUser($lyricsDb, getLyricsSecretKey());
 
         $rawMusicId = $_GET['music_id'] ?? null;
-        $musicId = filter_var($rawMusicId, FILTER_VALIDATE_INT);
-        if (!$musicId || $musicId < 1) {
+        $parsedId = filter_var($rawMusicId, FILTER_VALIDATE_INT);
+        if ($parsedId === false || (int) $parsedId < 1) {
             sendLyricsError(400, 'invalid_music_id', "Parameter 'music_id' must be a positive integer.");
         }
+        $musicId = (int) $parsedId;
 
-        $stmt = $db->prepare('DELETE FROM cybeat_music_lyrics WHERE music_id = ?');
+        $stmt = $lyricsDb->prepare('DELETE FROM cybeat_music_lyrics WHERE music_id = ?');
+        if (!$stmt) {
+            throw new RuntimeException('Failed to prepare lyrics delete query: ' . $lyricsDb->error);
+        }
+
         $stmt->bind_param('i', $musicId);
         $stmt->execute();
         $deleted = $stmt->affected_rows > 0;
@@ -224,7 +262,7 @@ try {
         sendLyricsJson([
             'status' => 'success',
             'data' => [
-                'music_id' => (int) $musicId,
+                'music_id' => $musicId,
                 'deleted' => $deleted,
             ],
         ]);
@@ -236,7 +274,5 @@ try {
     error_log('Lyrics API error: ' . $e->getMessage());
     sendLyricsError(500, 'server_error', 'An internal server error occurred.');
 } finally {
-    if (isset($db) && $db instanceof mysqli) {
-        $db->close();
-    }
+    closeDbConnection($lyricsDb);
 }
