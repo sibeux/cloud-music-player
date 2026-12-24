@@ -31,6 +31,8 @@ tags:
     description: Artist listing and catalog
   - name: Streaming
     description: Audio streaming via Google Drive and Cloudflare Workers
+  - name: Lyrics
+    description: Synced (line/word LRC), plain lyrics, and instrumental status per track
   - name: Admin
     description: Admin-only user, catalog, and artist management endpoints
 
@@ -1205,6 +1207,155 @@ paths:
         '404':
           description: Track or audio source not found
 
+  /music/lyrics/:
+    get:
+      tags:
+        - Lyrics
+      summary: Get lyrics for a track
+      description: |
+        Returns stored lyrics for a track from `cybeat_music_lyrics`.
+        If no lyrics row exists yet for a valid track, returns `200 OK` with `status: not_found` and null lyrics fields.
+      parameters:
+        - name: music_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: ID of the music track (`musics.id_music`)
+      responses:
+        '200':
+          description: "Lyrics payload (or status 'not_found' if not stored yet)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    $ref: '#/components/schemas/LyricsRecord'
+        '400':
+          description: Invalid or missing `music_id` parameter
+        '404':
+          description: Track not found in `musics`
+    put:
+      tags:
+        - Lyrics
+        - Admin
+      summary: Create or update lyrics for a track (Admin)
+      description: |
+        Upserts synced (LRC / Enhanced LRC), plain lyrics, timing offset, or instrumental status for a track.
+        If `status` is omitted, it is auto-detected from `synced_lyrics` (`word_synced` if `<mm:ss.xx>` word tags are present, `synced` if `[mm:ss.xx]` line tags are present) or `plain_lyrics`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - music_id
+              properties:
+                music_id:
+                  type: integer
+                  minimum: 1
+                  example: 101
+                status:
+                  type: string
+                  enum: [word_synced, synced, plain, instrumental, not_found]
+                  description: Optional; auto-detected when omitted
+                synced_lyrics:
+                  type: string
+                  nullable: true
+                  description: LRC or Enhanced LRC content (max 500 KB)
+                plain_lyrics:
+                  type: string
+                  nullable: true
+                  description: Unsynced plain lyrics fallback (max 500 KB)
+                offset_ms:
+                  type: integer
+                  minimum: -60000
+                  maximum: 60000
+                  default: 0
+                  description: Global timing offset in milliseconds
+                source:
+                  type: string
+                  maxLength: 50
+                  default: manual
+                  example: aligned
+                is_locked:
+                  type: boolean
+                  default: true
+                  description: Prevent automated jobs from overwriting manual edits
+      responses:
+        '200':
+          description: Lyrics saved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    $ref: '#/components/schemas/LyricsRecord'
+        '400':
+          description: Invalid JSON body
+        '401':
+          description: Unauthorized (missing or invalid Bearer JWT)
+        '403':
+          description: Forbidden (admin role required)
+        '404':
+          description: Track not found in `musics`
+        '422':
+          description: Validation error (`invalid_music_id`, `invalid_status`, `invalid_offset_ms`, `lyrics_too_large`)
+    delete:
+      tags:
+        - Lyrics
+        - Admin
+      summary: Delete stored lyrics for a track (Admin)
+      description: Removes the `cybeat_music_lyrics` row for the specified track.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: music_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: ID of the music track (`musics.id_music`)
+      responses:
+        '200':
+          description: Lyrics deletion result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      music_id:
+                        type: integer
+                        example: 101
+                      deleted:
+                        type: boolean
+                        example: true
+        '400':
+          description: Invalid or missing `music_id` parameter
+        '401':
+          description: Unauthorized (missing or invalid Bearer JWT)
+        '403':
+          description: Forbidden (admin role required)
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1367,3 +1518,36 @@ components:
             returned:
               type: integer
               example: 3
+
+    LyricsRecord:
+      type: object
+      properties:
+        music_id:
+          type: integer
+          example: 101
+        status:
+          type: string
+          enum: [word_synced, synced, plain, instrumental, not_found]
+          example: word_synced
+        synced_lyrics:
+          type: string
+          nullable: true
+          example: "[00:07.14]<00:07.14>When <00:07.45>the <00:07.60>rain"
+        plain_lyrics:
+          type: string
+          nullable: true
+          example: "When the rain"
+        offset_ms:
+          type: integer
+          example: 0
+        source:
+          type: string
+          nullable: true
+          example: aligned
+        is_locked:
+          type: boolean
+          example: true
+        updated_at:
+          type: string
+          nullable: true
+          example: '2026-12-24 23:10:00'
