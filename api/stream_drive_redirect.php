@@ -7,9 +7,10 @@
 session_start();
 require_once __DIR__ . '/../utils/utils.php';
 require_once __DIR__ . '/image-dominant-color/get_color.php';
-require_once __DIR__ . '/../database/mobile-music-player/api/connection.php';
 require_once __DIR__ . '/../database/mobile-music-player/api/read_codec.php';
 include './google-oauth-config.php';
+
+/** @var array $allApiData */
 
 $params = isset($_GET['params']) ? $_GET['params'] : '';
 
@@ -175,6 +176,9 @@ if (!$isCacheValid) {
 
     // --- Get Token ---
     $tokenData = getGdriveOauthToken($config, $isSuspicious);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     $accessToken = $tokenData['access_token'];
 
     // --- Buka file cache untuk ditulis ---
@@ -274,12 +278,16 @@ if ($fileType == "audio") {
     // JALANKAN PROSES LATAR BELAKANG ---
     // Script PHP masih jalan di server, tapi user sudah tidak menunggu (loading icon di browser sudah hilang)
 
+    require_once __DIR__ . '/../database/mobile-music-player/api/connection.php';
+    /** @var mysqli|null $db */
+    /** @var string|null $ffprobePath */
     if (!$isCacheValid) {
         sendToSqlCache($db, $fileId, $musicId);
     }
 
     // Fungsi berat ini sekarang aman dijalankan tanpa bikin user lemot
     checkCodecAudio($musicId, $cacheFilePath, $db, $ffprobePath);
+    closeDbConnection($db);
 } else {
     header("Location: " . $cacheFileUrl, true, 302);
 }

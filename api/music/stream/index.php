@@ -1,26 +1,18 @@
 <?php
 
 // session_start();
-require_once __DIR__ . '/../../init.php';
+require_once __DIR__ . '/../../cors.php';
 require_once __DIR__ . '/../../../vendor/autoload.php';
-require_once __DIR__ . '/../../../database/db.php';
 require_once __DIR__ . '/../../stream_drive.php'; // utils dipanggil via stream_drive.php
-require_once __DIR__ . '/../../get_hmac_token.php';
 
-/** @var mysqli $db */
-/** @var string $secretKey */
 /** @var array $allApiData */
-/** @var string|null $ffprobePath */
-
-// get_hmac_token.php overwrites global $secretKey with CF_WORKER_SECRET,
-// so keep JWT_AUTH_SECRET and CF_WORKER_SECRET explicitly separate.
-$jwtSecretKey = (string) ($_ENV['JWT_AUTH_SECRET'] ?? '');
-$cfWorkerSecret = (string) ($_ENV['CF_WORKER_SECRET'] ?? $secretKey);
 
 try {
     $musicId = isset($_GET['music_id']) ? $_GET['music_id'] : null;
     $fileType = isset($_GET['file_type']) ? $_GET['file_type'] : "audio";
 
+    // Tangani file_type=image SEBELUM membuka koneksi database (init.php/db.php)
+    // agar pemuatan banyak cover album secara paralel tidak menghabiskan koneksi MySQL.
     if ($fileType === "image") {
         $rawCoverUrl = trim((string) ($_GET['cover_url'] ?? ''));
         if ($rawCoverUrl === '') {
@@ -34,7 +26,7 @@ try {
         $coverUrl = urlFormatter($rawCoverUrl);
         // Untuk fallback Backward Compatibility
         if ($coverUrl['type'] == 'gdrive') {
-            streamingMusicFromGdrive($db, "111", $coverUrl['url'], "image", $allApiData, $ffprobePath);
+            streamingMusicFromGdrive(null, "111", $coverUrl['url'], "image", $allApiData);
         } else if ($coverUrl['type'] == 'cdncloudflare') {
             $cleanPath = str_replace(' ', '%20', $coverUrl['url']);
             header("Location: https://cdn.sibeux.my.id" . $cleanPath, true, 302);
@@ -51,6 +43,17 @@ try {
         }
         die();
     }
+
+    require_once __DIR__ . '/../../init.php';
+    require_once __DIR__ . '/../../get_hmac_token.php';
+
+    /** @var mysqli $db */
+    /** @var string $secretKey */
+
+    // get_hmac_token.php overwrites global $secretKey with CF_WORKER_SECRET,
+    // so keep JWT_AUTH_SECRET and CF_WORKER_SECRET explicitly separate.
+    $jwtSecretKey = (string) ($_ENV['JWT_AUTH_SECRET'] ?? '');
+    $cfWorkerSecret = (string) ($_ENV['CF_WORKER_SECRET'] ?? $secretKey);
 
     // Optional JWT for audio stream:
     // - No Authorization header -> guest (role 'free'): allowed for public tracks (is_private = 0).
@@ -123,10 +126,13 @@ try {
     $musicUrl = urlFormatter($music['link_gdrive']);
     if ($musicUrl['type'] == 'gdrive') {
         streamingMusicFromGdrive($db, $musicId, $musicUrl['url'], $fileType, $allApiData);
+        closeDbConnection($db);
     } else if ($musicUrl['type'] == 'cdncloudflare') {
+        closeDbConnection($db);
         $path = str_replace("cdncloudflare", '', $musicUrl['url']);
         streamMusicFromCF($cfWorkerSecret, $path, $musicId);
     } else {
+        closeDbConnection($db);
         outputJson([
             "success" => true,
             "music_id" => $musicId,

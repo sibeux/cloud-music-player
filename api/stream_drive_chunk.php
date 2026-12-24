@@ -7,9 +7,10 @@
 session_start();
 require_once __DIR__ . '/../utils/utils.php';
 require_once __DIR__ . '/image-dominant-color/get_color.php';
-require_once __DIR__ . '/../database/mobile-music-player/api/connection.php';
 require_once __DIR__ . '/../database/mobile-music-player/api/read_codec.php';
 include './google-oauth-config.php';
+
+/** @var array $allApiData */
 
 $params = isset($_GET['params']) ? $_GET['params'] : '';
 
@@ -243,6 +244,9 @@ $mimeType = mime_content_type($cacheFilePath) ?: 'application/octet-stream';
 // Kita hanya need melakukan ini sekali if cache baru dibuat, tapi untuk simplicitas kita query lagi.
 // Untuk performa lebih, nama file can saved di file terpisah ex: `cache/fileId.meta`.
 $tokenData = getGdriveOauthToken($config, $isSuspicious);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 $accessToken = $tokenData['access_token'];
 $metaUrl = "https://www.googleapis.com/drive/v3/files/$fileId?fields=name";
 $chMeta = curl_init($metaUrl);
@@ -297,7 +301,11 @@ while (!feof($localFp) && ($bytesSent < ($end - $start + 1)) && !connection_abor
 
 fclose($localFp);
 if ($fileType == "audio") {
+    require_once __DIR__ . '/../database/mobile-music-player/api/connection.php';
+    /** @var mysqli|null $db */
+    /** @var string|null $ffprobePath */
     sendToSqlCache($db, $fileId, $musicId);
     checkCodecAudio($musicId, $cacheFilePath, $db, $ffprobePath);
+    closeDbConnection($db);
 }
 exit();

@@ -9,13 +9,21 @@ use Dotenv\Dotenv;
 $dotenv = Dotenv::createImmutable(__DIR__ . '/../');
 $dotenv->safeLoad();
 
+/**
+ * @param mysqli|null $db
+ * @param int|string|null $musicId
+ * @param string $mediaUrl
+ * @param string $fileType
+ * @param array $allApiData
+ * @param string|null $ffprobePath
+ */
 function streamingMusicFromGdrive(
     $db,
     $musicId,
     $mediaUrl,
     $fileType,
     $allApiData,
-    $ffprobePath
+    $ffprobePath = null
 ) {
     // =========================================================
     // VALIDASI
@@ -58,37 +66,39 @@ function streamingMusicFromGdrive(
     $safeFileId = basename($fileId);
     $cacheFilePath = $cacheDir . '/' . $safeFileId;
 
-    // =========================================================
-    // 1. CEK DATABASE CACHE
-    // =========================================================
-
-    $isCachedInDb = false;
-    $stmt = $db->prepare("SELECT 1 FROM cache_musics WHERE cache_music_id = ? LIMIT 1");
-    if ($stmt) {
-        $stmt->bind_param("i", $musicId);
-        if ($stmt->execute()) {
-            $result = $stmt->get_result();
-            $isCachedInDb = $result->num_rows > 0;
-        }
-        $stmt->close();
-    }
-
-    // =========================================================
-    // 2. CEK FILE CACHE
-    // =========================================================
-
-    $cacheDuration = 31536000;
-    $isCacheFileValid = file_exists($cacheFilePath) && is_file($cacheFilePath) && filesize($cacheFilePath) > 0 && (time() - filemtime($cacheFilePath) < $cacheDuration);
-
-    $isCached = ($isCachedInDb && $isCacheFileValid);
-
-    // =========================================================
-    // RETURN ENDPOINT URL
-    // =========================================================
-    
-    $streamEndpointUrl = getApiUrl('stream-gdrive.php?music_id=' . urlencode($musicId));
-    
     if ($fileType === "audio") {
+        // =========================================================
+        // 1. CEK DATABASE CACHE
+        // =========================================================
+
+        $isCachedInDb = false;
+        if ($db instanceof mysqli) {
+            $stmt = $db->prepare("SELECT 1 FROM cache_musics WHERE cache_music_id = ? LIMIT 1");
+            if ($stmt) {
+                $stmt->bind_param("i", $musicId);
+                if ($stmt->execute()) {
+                    $result = $stmt->get_result();
+                    $isCachedInDb = $result->num_rows > 0;
+                }
+                $stmt->close();
+            }
+        }
+
+        // =========================================================
+        // 2. CEK FILE CACHE
+        // =========================================================
+
+        $cacheDuration = 31536000;
+        $isCacheFileValid = file_exists($cacheFilePath) && is_file($cacheFilePath) && filesize($cacheFilePath) > 0 && (time() - filemtime($cacheFilePath) < $cacheDuration);
+
+        $isCached = ($isCachedInDb && $isCacheFileValid);
+
+        // =========================================================
+        // RETURN ENDPOINT URL
+        // =========================================================
+
+        $streamEndpointUrl = getApiUrl('stream-gdrive.php?music_id=' . urlencode($musicId));
+
         outputJson([
             "success" => true,
             "music_id" => $musicId,
@@ -99,10 +109,22 @@ function streamingMusicFromGdrive(
     }
 
     // Fallback if not audio (e.g. image)
+    // Tutup koneksi DB jika ada sebelum mem-proxy gambar dari Google Drive
+    if ($db instanceof mysqli) {
+        try {
+            $db->close();
+        } catch (Throwable $e) {
+            // ignore
+        }
+    }
+
     // Langsung proxy file gambar ke klien (menghindari Captcha dari Google Drive)
     $uploader = "wahabinasrul@gmail.com";
     $config = getGoogleDriveCredentials($uploader, $allApiData);
     $tokenData = getGdriveOauthToken($config, false);
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
     $accessToken = $tokenData['access_token'] ?? '';
     
     $driveUrl = "https://www.googleapis.com/drive/v3/files/" . rawurlencode($fileId) . "?alt=media";

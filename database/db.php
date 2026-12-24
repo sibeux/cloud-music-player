@@ -32,10 +32,33 @@ define('DB', $database); // Ganti dengan nama database hosting
 // define('pass', '');
 // define('DB', 'sibk1922_cloud_music');
 
-$db = new mysqli(HOST, SIBEUX, pass, DB);
+function createDbConnection(): mysqli
+{
+    $conn = new mysqli(HOST, SIBEUX, pass, DB);
 
-if ($db->connect_errno) {
-    die('Tidak dapat terhubung ke database');
+    if ($conn->connect_errno) {
+        die('Tidak dapat terhubung ke database');
+    }
+
+    $conn->set_charset('utf8mb4');
+    return $conn;
 }
 
-$db->set_charset('utf8mb4');
+function closeDbConnection(?mysqli &$conn): void
+{
+    if ($conn instanceof mysqli) {
+        try {
+            $conn->close();
+        } catch (Throwable $e) {
+            // Connection may already be closed
+        }
+        $conn = null;
+    }
+}
+
+$db = createDbConnection();
+
+register_shutdown_function(function () {
+    global $db;
+    closeDbConnection($db);
+});
