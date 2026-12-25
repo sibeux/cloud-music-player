@@ -798,11 +798,10 @@ paths:
     post:
       tags:
         - Admin
-      summary: Create an artist and map music_artists links
+      summary: Create a new artist
       description: |
-        Creates a new artist in `cybeat_artists` (or reuses an existing artist when
-        `use_existing` is `true`) and inserts links into `cybeat_music_artists` inside
-        a single database transaction. Also accessible via `/api/admin/artists/create/`.
+        Creates a new artist in `cybeat_artists`. Returns `409` if an artist with the
+        same name already exists. Also accessible via `/api/admin/artists/create/`.
       security:
         - bearerAuth: []
       requestBody:
@@ -817,19 +816,9 @@ paths:
                   type: string
                   maxLength: 255
                   description: Artist name (trimmed, must not contain commas)
-                music_ids:
-                  type: array
-                  items:
-                    type: integer
-                    minimum: 1
-                  description: Optional list of `musics.id_music` values to link in `cybeat_music_artists`
-                use_existing:
-                  type: boolean
-                  default: false
-                  description: If true, links songs to an existing matching artist instead of returning 409
       responses:
         '201':
-          description: Artist created and songs linked successfully
+          description: Artist created successfully
           content:
             application/json:
               schema:
@@ -850,34 +839,101 @@ paths:
                             type: integer
                           name:
                             type: string
-                      created:
-                        type: boolean
-                      requested_music_count:
+        '400':
+          description: Invalid JSON body
+        '403':
+          description: Admin access required
+        '405':
+          description: Method not allowed (use POST)
+        '409':
+          description: Artist already exists or cybeat_artists is not InnoDB
+        '422':
+          description: Invalid artist name
+
+  /admin/artists/map.php:
+    post:
+      tags:
+        - Admin
+      summary: Map multiple songs to multiple artists
+      description: |
+        Inserts `(id_music, id_artist)` links into `cybeat_music_artists` using
+        `INSERT IGNORE` inside a single transaction. Existing links are preserved.
+        Also accessible via `/api/admin/artists/map/`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [music_ids, artist_ids]
+              properties:
+                music_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: integer
+                    minimum: 1
+                  description: List of `musics.id_music` values to map
+                artist_ids:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: integer
+                    minimum: 1
+                  description: List of `cybeat_artists.id_artist` values to link
+      responses:
+        '200':
+          description: Artists mapped to selected songs successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      music_count:
+                        type: integer
+                      artist_count:
+                        type: integer
+                      total_pairs:
                         type: integer
                       linked_count:
                         type: integer
                       already_linked_count:
                         type: integer
-                      total_song_count:
-                        type: integer
                       music_ids:
                         type: array
                         items:
                           type: integer
-        '200':
-          description: "Songs linked to existing artist (`use_existing: true`)"
+                      artists:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id_artist:
+                              type: integer
+                            name:
+                              type: string
         '400':
           description: Invalid JSON body
         '403':
           description: Admin access required
         '404':
-          description: One or more music IDs not found
+          description: One or more music or artist IDs not found
         '405':
           description: Method not allowed (use POST)
         '409':
-          description: Artist already exists, ambiguous artist name, or required tables are not InnoDB
+          description: Required tables are not InnoDB
         '422':
-          description: Invalid artist name or music_ids payload
+          description: Invalid music_ids or artist_ids payload
 
   /admin/artists/edit.php:
     get:

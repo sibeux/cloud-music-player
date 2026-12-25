@@ -4,6 +4,7 @@
         "firebase/php-jwt": "^7.0"
     },
     "scripts": {
-        "serve": "php -S localhost:8000 router.php"
+        "serve": "php -S localhost:8000 router.php",
+        "test": "php tests/run.php"
     }
 }
