@@ -946,28 +946,42 @@ paths:
     get:
       tags:
         - Albums
-      summary: Explore newly added albums by category
+      summary: Explore newly added albums by category or all albums
       description: |
-        Returns newly added albums sorted by newest first for the 5 supported categories:
-        1: IndoPride, 2: 日本の歌, 3: Jowo Mletre, 4: Worldwide, 5: Instrumental.
-        Supports keyset pagination (cursor) and lazy loading per category.
-        If category_id is omitted, returns all 5 sections.
+        Returns albums with true keyset/composite cursor pagination (no OFFSET).
+        Supports the 5 explore categories (1: IndoPride, 2: 日本の歌, 3: Jowo Mletre,
+        4: Worldwide, 5: Instrumental) via `category_id`, or the full catalog via
+        `scope=all`.
+        When `sort_by` is provided (or `scope=all` is used), `next_cursor` is an
+        opaque URL-safe base64 JSON composite cursor scoped to the active `sort_by`
+        and `sort_direction`. When `sort_by` is omitted with `category_id`, a legacy
+        integer `uid` cursor is returned.
+        If neither `category_id` nor `scope=all` is provided, returns all 5 sections.
       security:
         - bearerAuth: []
       parameters:
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all]
+          description: Set to `all` to browse all albums using composite keyset pagination.
         - name: category_id
           in: query
           required: false
           schema:
             type: integer
             enum: [1, 2, 3, 4, 5]
-          description: Category ID to filter (1 to 5). Excludes category 6 (All Beat).
+          description: Category ID to filter (1 to 5). Excludes category 6 (All Beat). Ignored when `scope=all`.
         - name: cursor
           in: query
           required: false
           schema:
-            type: integer
-          description: Keyset pagination cursor (last album UID received).
+            oneOf:
+              - type: string
+              - type: integer
+          description: Keyset pagination cursor (base64url JSON string when `sort_by` is provided or `scope=all`, or legacy integer album UID when `sort_by` is omitted).
         - name: limit
           in: query
           required: false
@@ -982,14 +996,14 @@ paths:
           required: false
           schema:
             type: string
-          description: Filter albums by keyword.
+          description: Filter albums by title or author keyword.
         - name: sort_by
           in: query
           required: false
           schema:
             type: string
             enum: [default, alphabetical, created]
-          description: Sort field (category_id requests).
+          description: Sort field for `category_id` or `scope=all` requests. Enables composite keyset pagination.
         - name: sort_direction
           in: query
           required: false
@@ -1000,9 +1014,40 @@ paths:
           description: Sort direction.
       responses:
         '200':
-          description: Explore albums data with keyset pagination
+          description: Explore albums data with keyset/composite cursor pagination
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      category:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          name:
+                            type: string
+                          cover:
+                            nullable: true
+                      albums:
+                        type: array
+                        items:
+                          type: object
+                      next_cursor:
+                        nullable: true
+                        oneOf:
+                          - type: string
+                          - type: integer
+                      has_more:
+                        type: boolean
         '400':
-          description: Invalid category ID or sort field requested
+          description: Invalid category ID, sort field, or cursor format/mismatch
         '405':
           description: Method not allowed
 

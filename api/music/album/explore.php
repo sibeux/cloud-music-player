@@ -7,6 +7,9 @@ require_once __DIR__ . '/../../../utils/utils.php';
 require_once __DIR__ . '/../../init.php';
 require_once __DIR__ . '/get_explore_album.php';
 
+/** @var mysqli $db */
+/** @var string $secretKey */
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -37,8 +40,48 @@ try {
     }
 
     $search = is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
+    $scope = isset($_GET['scope']) && is_string($_GET['scope']) ? strtolower(trim($_GET['scope'])) : '';
 
-    $cursor = (isset($_GET['cursor']) && is_numeric($_GET['cursor'])) ? (int) $_GET['cursor'] : null;
+    $rawCursor = isset($_GET['cursor']) && is_string($_GET['cursor']) ? trim($_GET['cursor']) : null;
+    if ($rawCursor === '') {
+        $rawCursor = null;
+    }
+
+    $sortBy = isset($_GET['sort_by']) && is_string($_GET['sort_by']) ? trim($_GET['sort_by']) : null;
+    if ($sortBy === '') {
+        $sortBy = null;
+    }
+    $sortDirection = ($_GET['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+
+    if ($sortBy !== null && !in_array($sortBy, ['default', 'alphabetical', 'created'], true)) {
+        http_response_code(400);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Invalid sort field',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    // Mode catalog semua album (scope=all) dengan keyset pagination
+    if ($scope === 'all') {
+        $effectiveSortBy = $sortBy ?? 'default';
+        $resultData = getExploreAlbumsByCategory($db, null, $role, $rawCursor, $limit, $search, $effectiveSortBy, $sortDirection);
+
+        echo json_encode([
+            'status' => 'success',
+            'data' => [
+                'category' => [
+                    'id' => 0,
+                    'name' => 'All Albums',
+                    'cover' => null,
+                ],
+                'albums' => $resultData['albums'],
+                'next_cursor' => $resultData['next_cursor'],
+                'has_more' => $resultData['has_more'],
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
 
     // Jika category_id disediakan, ambil spesifik untuk kategori tersebut (dengan keyset pagination)
     if (isset($_GET['category_id'])) {
@@ -54,14 +97,7 @@ try {
         }
 
         $categoryInfo = getCategoryExploreInfo($db, $categoryId, $role);
-        $sortBy = isset($_GET['sort_by']) && is_string($_GET['sort_by']) ? $_GET['sort_by'] : null;
-        $sortDirection = ($_GET['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-        if ($sortBy !== null && !in_array($sortBy, ['default', 'alphabetical', 'created'], true)) {
-            http_response_code(400);
-            echo json_encode(['status' => 'error', 'message' => 'Invalid sort field']);
-            exit;
-        }
-        $resultData = getExploreAlbumsByCategory($db, $categoryId, $role, $cursor, $limit, $search, $sortBy, $sortDirection);
+        $resultData = getExploreAlbumsByCategory($db, $categoryId, $role, $rawCursor, $limit, $search, $sortBy, $sortDirection);
 
         echo json_encode([
             'status' => 'success',
@@ -75,7 +111,7 @@ try {
         exit;
     }
 
-    // Jika category_id tidak disediakan, ambil 5 section sekaligus (masing-masing limit album pertama)
+    // Jika category_id dan scope tidak disediakan, ambil 5 section sekaligus (masing-masing limit album pertama)
     $sections = getAllExploreCategories($db, $role, $limit);
 
     echo json_encode([
@@ -83,6 +119,12 @@ try {
         'data' => $sections,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode([
+        'status' => 'error',
+        'message' => $e->getMessage(),
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode([
