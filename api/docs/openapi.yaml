@@ -1078,6 +1078,217 @@ paths:
       responses:
         '200':
           description: Artist split completed
+
+  /admin/musics/edit.php:
+    get:
+      tags:
+        - Admin
+      summary: Get music metadata for editing
+      description: |
+        Returns track metadata from `musics`, linked artists from `cybeat_music_artists`,
+        and optional technical audio metadata from `metadata_musics`.
+        Also accessible via `/api/admin/musics/edit/`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: music_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Music metadata record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      music:
+                        type: object
+                        properties:
+                          id_music:
+                            type: integer
+                          title:
+                            type: string
+                          artist:
+                            type: string
+                          artists:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id_artist:
+                                  type: integer
+                                name:
+                                  type: string
+                          cover:
+                            type: string
+                          disc_number:
+                            type: integer
+                          metadata_id_music:
+                            type: integer
+                            nullable: true
+                          codec_name:
+                            type: string
+                            nullable: true
+                          music_quality:
+                            type: string
+                            nullable: true
+                          sample_rate:
+                            type: string
+                            nullable: true
+                          bit_rate:
+                            type: string
+                            nullable: true
+                          bits_per_raw_sample:
+                            type: string
+                            nullable: true
+        '403':
+          description: Admin access required
+        '404':
+          description: Music not found
+        '422':
+          description: Invalid music_id
+    patch:
+      tags:
+        - Admin
+      summary: Update music metadata
+      description: |
+        Updates track metadata in `musics` (`title`, `artist`, `cover`, `disc_number`),
+        optionally replaces linked artists in `cybeat_music_artists` (`artist_ids`),
+        and optionally upserts technical audio metadata in `metadata_musics`
+        (`codec_name`, `music_quality`, `sample_rate`, `bit_rate`, `bits_per_raw_sample`).
+        All operations execute inside a single transaction.
+        Also accessible via `/api/admin/musics/edit/`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [music_id]
+              properties:
+                music_id:
+                  type: integer
+                  minimum: 1
+                title:
+                  type: string
+                  maxLength: 255
+                artist:
+                  type: string
+                  maxLength: 255
+                cover:
+                  type: string
+                  maxLength: 2048
+                  nullable: true
+                disc_number:
+                  type: integer
+                  minimum: 1
+                  maximum: 999
+                artist_ids:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 1
+                  description: Replaces cybeat_music_artists links when provided
+                codec_name:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+                music_quality:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+                sample_rate:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+                bit_rate:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+                bits_per_raw_sample:
+                  type: string
+                  maxLength: 64
+                  nullable: true
+      responses:
+        '200':
+          description: Music metadata updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      music:
+                        type: object
+                        properties:
+                          id_music:
+                            type: integer
+                          title:
+                            type: string
+                          artist:
+                            type: string
+                          artists:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id_artist:
+                                  type: integer
+                                name:
+                                  type: string
+                          cover:
+                            type: string
+                          disc_number:
+                            type: integer
+                          metadata_id_music:
+                            type: integer
+                            nullable: true
+                          codec_name:
+                            type: string
+                            nullable: true
+                          music_quality:
+                            type: string
+                            nullable: true
+                          sample_rate:
+                            type: string
+                            nullable: true
+                          bit_rate:
+                            type: string
+                            nullable: true
+                          bits_per_raw_sample:
+                            type: string
+                            nullable: true
+        '400':
+          description: Invalid JSON body
+        '403':
+          description: Admin access required
+        '404':
+          description: Music or artist not found
+        '405':
+          description: Method not allowed (use GET or PATCH)
+        '409':
+          description: Required tables are not InnoDB
+        '422':
+          description: Validation error or no changes provided
         '409':
           description: Preview stale or ambiguous target
         '422':
