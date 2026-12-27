@@ -301,7 +301,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Filter by song title, artist, or album name (category/playlist only)
+          description: Filter by song title or artist name (category/playlist only)
         - name: sort
           in: query
           required: false

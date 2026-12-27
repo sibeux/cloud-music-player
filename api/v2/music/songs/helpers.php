@@ -176,10 +176,9 @@ function buildV2SearchClause(string $search, array &$params, string &$types): st
     $like = '%' . $trimmed . '%';
     $params[] = $like;
     $params[] = $like;
-    $params[] = $like;
-    $types .= 'sss';
+    $types .= 'ss';
 
-    return 'AND (m.title LIKE ? OR m.artist LIKE ? OR a.name LIKE ?)';
+    return 'AND (m.title LIKE ? OR m.artist LIKE ?)';
 }
 
 function parseBoolParam($value): bool

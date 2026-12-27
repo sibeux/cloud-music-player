@@ -33,12 +33,11 @@ function getSongsByPlaylist($db, $playlistId, $userId, $search = '', $sortBy = '
     $searchClause = "";
     $trimmedSearch = trim($search);
     if ($trimmedSearch !== '') {
-        $searchClause = "AND (m.title LIKE ? OR m.artist LIKE ? OR a.name LIKE ?)";
+        $searchClause = "AND (m.title LIKE ? OR m.artist LIKE ?)";
         $searchParam = '%' . $trimmedSearch . '%';
         $params[] = $searchParam;
         $params[] = $searchParam;
-        $params[] = $searchParam;
-        $types .= "sss";
+        $types .= "ss";
     }
 
     // Resolusi Sort
