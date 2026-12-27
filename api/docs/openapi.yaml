@@ -1294,6 +1294,191 @@ paths:
         '422':
           description: Invalid split payload
 
+  /admin/albums/delete.php:
+    get:
+      tags:
+        - Admin
+      summary: Preview permanent album deletion impact
+      description: |
+        Returns album details and counts of all related rows that will be permanently deleted
+        across `musics`, `album_musics`, `metadata_musics`, `playlist_musics`, `cache_musics`,
+        `cybeat_music_artists`, `cybeat_music_lyrics`, `recent_musics`, `category_albums`,
+        `cybeat_album_library`, and `album_pins`.
+        Also accessible via `/api/admin/albums/delete/`.
+        Requires an authenticated admin user.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: album_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Album delete impact preview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      album:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          name:
+                            type: string
+                          author:
+                            type: string
+                          cover:
+                            type: string
+                            nullable: true
+                          have_disc:
+                            type: integer
+                          is_private:
+                            type: integer
+                      impact:
+                        type: object
+                        properties:
+                          musics:
+                            type: integer
+                          shared_song_count:
+                            type: integer
+                          album_musics:
+                            type: integer
+                          metadata_musics:
+                            type: integer
+                          playlist_musics:
+                            type: integer
+                          cache_musics:
+                            type: integer
+                          cybeat_music_artists:
+                            type: integer
+                          cybeat_music_lyrics:
+                            type: integer
+                          recent_musics:
+                            type: integer
+                          category_albums:
+                            type: integer
+                          cybeat_album_library:
+                            type: integer
+                          album_pins:
+                            type: integer
+        '401':
+          description: Unauthorized
+        '403':
+          description: Admin access required
+        '404':
+          description: Album not found
+        '422':
+          description: Invalid album_id
+    delete:
+      tags:
+        - Admin
+      summary: Permanently delete an album and all related songs and records
+      description: |
+        Danger zone operation for admins only. Permanently deletes the album, all songs linked
+        to it via `album_musics`, and all related records in `metadata_musics`, `playlist_musics`,
+        `cache_musics`, `cybeat_music_artists`, `cybeat_music_lyrics`, `recent_musics`,
+        `category_albums`, `cybeat_album_library`, `album_pins`, and `album_musics`.
+        Runs inside an InnoDB transaction and cannot be restored.
+        Also accessible via `/api/admin/albums/delete/`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - album_id
+                - confirm_album_name
+              properties:
+                album_id:
+                  type: integer
+                  minimum: 1
+                confirm_album_name:
+                  type: string
+                  description: Must match the current album name (trimmed) to confirm irreversible deletion.
+      responses:
+        '200':
+          description: Album and related records permanently deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      deleted_album:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          name:
+                            type: string
+                          author:
+                            type: string
+                          cover:
+                            type: string
+                            nullable: true
+                      deleted_counts:
+                        type: object
+                        properties:
+                          metadata_musics:
+                            type: integer
+                          playlist_musics:
+                            type: integer
+                          cache_musics:
+                            type: integer
+                          cybeat_music_artists:
+                            type: integer
+                          cybeat_music_lyrics:
+                            type: integer
+                          recent_musics:
+                            type: integer
+                          category_albums:
+                            type: integer
+                          cybeat_album_library:
+                            type: integer
+                          album_pins:
+                            type: integer
+                          album_musics:
+                            type: integer
+                          musics:
+                            type: integer
+                          albums:
+                            type: integer
+        '400':
+          description: Invalid JSON body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Admin access required
+        '404':
+          description: Album not found
+        '405':
+          description: Method not allowed (use GET or DELETE)
+        '409':
+          description: Album confirmation name mismatch or core tables are not InnoDB
+        '422':
+          description: Validation error (invalid album_id or missing confirmation name)
+
   /music/album/explore:
     get:
       tags:
