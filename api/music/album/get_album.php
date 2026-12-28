@@ -7,18 +7,29 @@ function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = nul
 
     $sortNormalized = strtolower(trim($sort));
     if ($sortNormalized === 'title' || $sortNormalized === 'alphabetical') {
-        $orderBy = "pin_at IS NULL ASC,
-        pin_at ASC,
-        LOWER(name) ASC,
-        uid DESC";
+        $innerOrderBy = "ap.created_at IS NULL ASC,
+        ap.created_at ASC,
+        LOWER(a.name) ASC,
+        a.uid DESC";
+        $outerOrderBy = "albums_page.pin_at IS NULL ASC,
+        albums_page.pin_at ASC,
+        LOWER(albums_page.name) ASC,
+        albums_page.uid DESC";
     } else {
-        $orderBy = "pin_at IS NULL ASC,
-        pin_at ASC,
+        $innerOrderBy = "ap.created_at IS NULL ASC,
+        ap.created_at ASC,
         GREATEST(
-            COALESCE(played_at, '1000-01-01'),
-            COALESCE(created_at, '1000-01-01')
+            COALESCE(rm.played_at, '1000-01-01'),
+            COALESCE(am.created_at, '1000-01-01')
         ) DESC,
-        uid DESC";
+        a.uid DESC";
+        $outerOrderBy = "albums_page.pin_at IS NULL ASC,
+        albums_page.pin_at ASC,
+        GREATEST(
+            COALESCE(albums_page.played_at, '1000-01-01'),
+            COALESCE(albums_page.created_at, '1000-01-01')
+        ) DESC,
+        albums_page.uid DESC";
     }
 
     $paginationSql = '';
@@ -79,12 +90,12 @@ function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = nul
                 OR a.author LIKE CONCAT('%', ?, '%')
             )
         ORDER BY
-            $orderBy$paginationSql
+            $innerOrderBy$paginationSql
     ) AS albums_page
     LEFT JOIN dominant_colors dc
         ON albums_page.image = dc.image_url
     ORDER BY
-        $orderBy;";
+        $outerOrderBy;";
 
     $stmt = $db->prepare($query);
     $stmt->bind_param($types, ...$params);
