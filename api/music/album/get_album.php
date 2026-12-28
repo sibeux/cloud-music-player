@@ -31,7 +31,18 @@ function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = nul
         $params[] = max(0, $offset);
     }
 
-    $query = "SELECT *
+    // Use grouped derived-table joins instead of per-row correlated subqueries,
+    // and join dominant_colors only after ORDER BY / LIMIT.
+    $query = "SELECT
+        albums_page.uid,
+        albums_page.name,
+        albums_page.image,
+        albums_page.author,
+        albums_page.have_disc,
+        dc.bg_color,
+        albums_page.played_at,
+        albums_page.pin_at,
+        albums_page.created_at
     FROM (
         SELECT
             a.uid,
@@ -39,23 +50,24 @@ function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = nul
             a.image,
             a.author,
             a.have_disc,
-            dc.bg_color,
-            (
-                SELECT MAX(rm.played_at)
-                FROM recent_musics rm
-                WHERE rm.recentable_album_id = a.uid
-                    AND rm.recentable_album_type = 'album'
-                    AND rm.user_id = ?
-            ) AS played_at,
+            rm.played_at,
             ap.created_at AS pin_at,
-            (
-                SELECT MIN(am3.date_created)
-                FROM album_musics am3
-                WHERE am3.id_playlist = a.uid
-            ) AS created_at
+            am.created_at
         FROM albums a
-        LEFT JOIN dominant_colors dc
-            ON a.image = dc.image_url
+        LEFT JOIN (
+            SELECT recentable_album_id, MAX(played_at) AS played_at
+            FROM recent_musics
+            WHERE recentable_album_type = 'album'
+                AND user_id = ?
+            GROUP BY recentable_album_id
+        ) rm
+            ON rm.recentable_album_id = a.uid
+        LEFT JOIN (
+            SELECT id_playlist, MIN(date_created) AS created_at
+            FROM album_musics
+            GROUP BY id_playlist
+        ) am
+            ON am.id_playlist = a.uid
         LEFT JOIN album_pins ap
             ON ap.pinnable_album_id = a.uid
             AND ap.pinnable_album_type = 'album'
@@ -66,9 +78,13 @@ function get_album($db, $userId, $role = 'free', $search = '', ?int $limit = nul
                 OR a.name LIKE CONCAT('%', ?, '%')
                 OR a.author LIKE CONCAT('%', ?, '%')
             )
-    ) AS albums_sorted
+        ORDER BY
+            $orderBy$paginationSql
+    ) AS albums_page
+    LEFT JOIN dominant_colors dc
+        ON albums_page.image = dc.image_url
     ORDER BY
-        $orderBy$paginationSql;";
+        $orderBy;";
 
     $stmt = $db->prepare($query);
     $stmt->bind_param($types, ...$params);
