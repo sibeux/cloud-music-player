@@ -24,15 +24,21 @@ function getSongsByPlaylistV2(
 
     $total = null;
     if ($includeTotal) {
-        $countSql = "SELECT COUNT(*) AS total
-            FROM musics m
-            JOIN album_musics am ON am.id_music = m.id_music
-            JOIN albums a ON am.id_playlist = a.uid
-            JOIN playlist_musics pm ON pm.id_music = m.id_music
-            JOIN playlists p ON p.playlist_id = pm.id_playlist
-            WHERE pm.id_playlist = ? AND p.user_id = ? $searchClause";
-        $countStmt = $db->prepare($countSql);
-        $countStmt->bind_param($baseTypes, ...$baseParams);
+        if ($search === '') {
+            $countSql = 'SELECT COUNT(*) AS total FROM playlist_musics pm WHERE pm.id_playlist = ?';
+            $countStmt = $db->prepare($countSql);
+            $countStmt->bind_param('i', $playlistId);
+        } else {
+            $countSql = "SELECT COUNT(*) AS total
+                FROM musics m
+                JOIN album_musics am ON am.id_music = m.id_music
+                JOIN albums a ON am.id_playlist = a.uid
+                JOIN playlist_musics pm ON pm.id_music = m.id_music
+                JOIN playlists p ON p.playlist_id = pm.id_playlist
+                WHERE pm.id_playlist = ? AND p.user_id = ? $searchClause";
+            $countStmt = $db->prepare($countSql);
+            $countStmt->bind_param($baseTypes, ...$baseParams);
+        }
         $countStmt->execute();
         $total = (int) ($countStmt->get_result()->fetch_assoc()['total'] ?? 0);
         $countStmt->close();
@@ -97,19 +103,24 @@ function getSongsByPlaylistV2(
     switch ($effectiveSort) {
         case 'title':
             $orderBy = "m.title $dirSql, pm.id_playlist_music ASC";
+            $outerOrderBy = "m.title $dirSql, page.id_playlist_music ASC";
             break;
         case 'artist':
             $orderBy = "m.artist $dirSql, m.title ASC, pm.id_playlist_music ASC";
+            $outerOrderBy = "m.artist $dirSql, m.title ASC, page.id_playlist_music ASC";
             break;
         case 'album':
             $orderBy = "a.name $dirSql, m.title ASC, pm.id_playlist_music ASC";
+            $outerOrderBy = "a.name $dirSql, m.title ASC, page.id_playlist_music ASC";
             break;
         case 'id':
             $orderBy = "m.id_music $dirSql, pm.id_playlist_music ASC";
+            $outerOrderBy = "m.id_music $dirSql, page.id_playlist_music ASC";
             break;
         case 'date_added':
         default:
             $orderBy = "pm.created_at $dirSql, pm.id_playlist_music $dirSql";
+            $outerOrderBy = "page.pm_created_at $dirSql, page.id_playlist_music $dirSql";
             break;
     }
 
@@ -117,25 +128,32 @@ function getSongsByPlaylistV2(
     $params[] = $fetchLimit;
     $types .= 'i';
 
+    // Deferred join: filter, sort & LIMIT pada tabel inti saja, baru JOIN tabel berat untuk baris terpilih
     $query = "SELECT
         m.id_music, m.title, m.artist, m.cover, m.disc_number,
         a.name AS album,
         mm.metadata_id_music, mm.codec_name, mm.music_quality, mm.sample_rate, mm.bit_rate, mm.bits_per_raw_sample,
         dc.bg_color, dc.text_color,
         cache_musics.cache_music_id,
-        pm.id_playlist_music,
-        pm.created_at AS pm_created_at
-        FROM musics m
-        JOIN album_musics am ON am.id_music = m.id_music
-        JOIN albums a ON am.id_playlist = a.uid
-        JOIN playlist_musics pm ON pm.id_music = m.id_music
-        JOIN playlists p ON p.playlist_id = pm.id_playlist
+        page.id_playlist_music,
+        page.pm_created_at
+        FROM (
+            SELECT pm.id_playlist_music, pm.id_music, pm.created_at AS pm_created_at, am.id_playlist AS album_id
+            FROM musics m
+            JOIN album_musics am ON am.id_music = m.id_music
+            JOIN albums a ON am.id_playlist = a.uid
+            JOIN playlist_musics pm ON pm.id_music = m.id_music
+            JOIN playlists p ON p.playlist_id = pm.id_playlist
+            WHERE pm.id_playlist = ? AND p.user_id = ? $searchClause $cursorClause
+            ORDER BY $orderBy
+            LIMIT ?
+        ) page
+        JOIN musics m ON m.id_music = page.id_music
+        JOIN albums a ON a.uid = page.album_id
         LEFT JOIN metadata_musics mm ON m.id_music = mm.metadata_id_music
         LEFT JOIN cache_musics ON m.id_music = cache_musics.cache_music_id
         LEFT JOIN dominant_colors dc ON m.cover = dc.image_url
-        WHERE pm.id_playlist = ? AND p.user_id = ? $searchClause $cursorClause
-        ORDER BY $orderBy
-        LIMIT ?";
+        ORDER BY $outerOrderBy";
 
     $stmt = $db->prepare($query);
     $stmt->bind_param($types, ...$params);
