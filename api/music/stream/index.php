@@ -3,7 +3,7 @@
 // session_start();
 require_once __DIR__ . '/../../cors.php';
 require_once __DIR__ . '/../../../vendor/autoload.php';
-require_once __DIR__ . '/../../stream_drive.php'; // utils dipanggil via stream_drive.php
+require_once __DIR__ . '/../../../utils/utils.php';
 
 /** @var array $allApiData */
 
@@ -24,9 +24,15 @@ try {
             exit;
         }
         $coverUrl = urlFormatter($rawCoverUrl);
-        // Untuk fallback Backward Compatibility
+        // Legacy Google Drive proxy disabled
         if ($coverUrl['type'] == 'gdrive') {
-            streamingMusicFromGdrive(null, "111", $coverUrl['url'], "image", $allApiData);
+            http_response_code(410);
+            echo json_encode([
+                "status" => "error",
+                "error" => "gone",
+                "message" => "Legacy Google Drive image streaming has been disabled."
+            ]);
+            exit;
         } else if ($coverUrl['type'] == 'cdncloudflare') {
             $cleanPath = str_replace(' ', '%20', $coverUrl['url']);
             header("Location: https://cdn.sibeux.my.id" . $cleanPath, true, 302);
@@ -125,8 +131,14 @@ try {
 
     $musicUrl = urlFormatter($music['link_gdrive']);
     if ($musicUrl['type'] == 'gdrive') {
-        streamingMusicFromGdrive($db, $musicId, $musicUrl['url'], $fileType, $allApiData);
         closeDbConnection($db);
+        http_response_code(410);
+        echo json_encode([
+            "status" => "error",
+            "error" => "gone",
+            "message" => "Legacy Google Drive audio streaming has been disabled."
+        ]);
+        exit;
     } else if ($musicUrl['type'] == 'cdncloudflare') {
         closeDbConnection($db);
         $path = str_replace("cdncloudflare", '', $musicUrl['url']);
@@ -141,11 +153,10 @@ try {
     }
 
 } catch (Exception $e) {
+    error_log('Music stream error: ' . $e->getMessage());
     http_response_code(500);
     echo json_encode([
         "status" => "error",
-        "message" => "Internal server error",
-        "error" => $e->getMessage(),
-        "trace" => $e->getTraceAsString()
+        "message" => "Internal server error"
     ]);
 }

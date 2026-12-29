@@ -1,5 +1,5 @@
 # Disable PHP/script execution in cache directory
-<FilesMatch "\.(php[0-9]?|phtml|phar|pl|py|jsp|asp|sh|cgi)$">
+<FilesMatch "(?i)\.(php[0-9]?|phtml|phar|pl|py|jsp|asp|sh|cgi)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

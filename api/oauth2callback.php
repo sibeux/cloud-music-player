@@ -1,4 +1,8 @@
 <?php
+http_response_code(410);
+header('Content-Type: application/json');
+echo json_encode(['status' => 'error', 'error' => 'gone', 'message' => 'Legacy Google OAuth callback has been disabled.']);
+exit;
 // ** Script ini untuk mendapatkan access token dan refresh token dari Google OAuth2
 
 // config.php harus ada Client ID & Client Secret + redirect_uri

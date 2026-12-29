@@ -1,4 +1,8 @@
 <?php
+if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) {
+    http_response_code(403);
+    exit('Forbidden');
+}
 
 function getGdriveOauthToken($config, $isSuspicious)
 {
@@ -52,9 +56,8 @@ function getGdriveOauthToken($config, $isSuspicious)
             flock($fp, LOCK_UN); // Lepas kunci sebelum mati
             fclose($fp);
             http_response_code(500);
-            log_message($config['client_id'] . $config['client_secret'] . $config['refresh_token']);
-            log_message("[ERROR] Failed to refresh access token: " . $resp);
-            die("Failed to refresh access token: " . $resp);
+            log_message("[ERROR] Failed to refresh access token.");
+            die("Failed to refresh access token.");
         }
 
         $tokenData['access_token'] = $respData['access_token'];
