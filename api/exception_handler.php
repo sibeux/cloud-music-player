@@ -14,10 +14,7 @@ function api_global_exception_handler($exception) {
 
     echo json_encode([
         'status' => 'error',
-        'message' => $exception->getMessage(),
-        'trace' => $exception->getTraceAsString(),
-        'file' => $exception->getFile(),
-        'line' => $exception->getLine()
+        'message' => 'Internal server error'
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

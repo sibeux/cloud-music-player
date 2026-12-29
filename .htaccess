@@ -1,0 +1,29 @@
+# Block direct HTTP access to sensitive dotfiles (.env, .git, etc.)
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Block direct HTTP access to sensitive config, backup, data, and script files
+<FilesMatch "(?i)(composer\.(json|lock)|package(-lock)?\.json|\.(env|log|sql|bak|sh|csv|md|yml|yaml|ini))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Block direct HTTP access to internal backend folders
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(database|storage|sql|tests|utils|vendor|docs|\.git|\.github|\.idea|\.vscode|\.venv-lyrics)($|/) - [F,L]
+</IfModule>
+
+Options -Indexes
