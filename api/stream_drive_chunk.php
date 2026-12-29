@@ -1,4 +1,8 @@
 <?php
+http_response_code(410);
+header('Content-Type: application/json');
+echo json_encode(['status' => 'error', 'error' => 'gone', 'message' => 'Legacy Google Drive streaming endpoint has been disabled.']);
+exit;
 
 // ** Kelemahan kode ini yaitu dia menghabiskan jatah "Number of Processes" dari cpanel.
 // ** Kalau yang pakai aplikasi banyak, bisa jadi error.

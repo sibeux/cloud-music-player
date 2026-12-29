@@ -1,4 +1,8 @@
 <?php
+http_response_code(410);
+header('Content-Type: application/json');
+echo json_encode(['status' => 'error', 'error' => 'gone', 'message' => 'Legacy Google Drive streaming endpoint has been disabled.']);
+exit;
 require_once __DIR__ . '/../utils/utils.php';
 require_once __DIR__ . '/image-dominant-color/get_color.php';
 require_once __DIR__ . '/../database/mobile-music-player/api/read_codec.php';

@@ -1,4 +1,8 @@
 <?php
+http_response_code(410);
+header('Content-Type: application/json');
+echo json_encode(['status' => 'error', 'error' => 'gone', 'message' => 'Legacy Google Drive streaming endpoint has been disabled.']);
+exit;
 // Izinkan origin
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, OPTIONS");
