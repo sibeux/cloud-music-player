@@ -1,4 +1,8 @@
 <?php
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('Forbidden');
+}
 $dir = new RecursiveDirectoryIterator(__DIR__);
 $ite = new RecursiveIteratorIterator($dir);
 $files = new RegexIterator($ite, '/^.+\.php$/', RegexIterator::GET_MATCH);

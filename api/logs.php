@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/admin/users/bootstrap.php';
 require_once __DIR__ . '/../utils/Serilog.php';
+
+requireAdminUser($db, $secretKey);
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $_GET['action'] ?? '';

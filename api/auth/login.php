@@ -3,6 +3,7 @@ require_once __DIR__ . '/../cors.php';
 require __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/../../database/db.php';
 require_once __DIR__ . '/auth_jwt.php';
+require_once __DIR__ . '/../../utils/rate_limit.php';
 
 use Dotenv\Dotenv;
 
@@ -23,6 +24,14 @@ if (!$secretKey) {
 $data = json_decode(file_get_contents("php://input"));
 
 if (!empty($data->email) && !empty($data->password)) {
+    $clientIp = getRateLimitClientIp();
+    $normalizedEmail = strtolower(trim((string) $data->email));
+    $loginWindow = 900; // 15 menit
+    $ipEmailKey = $clientIp . '|' . $normalizedEmail;
+
+    checkRateLimit('login_ip', $clientIp, 15, $loginWindow, 'Terlalu banyak percobaan login gagal. Coba lagi nanti.');
+    checkRateLimit('login_ip_email', $ipEmailKey, 8, $loginWindow, 'Terlalu banyak percobaan login gagal untuk akun ini. Coba lagi nanti.');
+
     // Cari user di database
     $query = "SELECT user_id, password, name, role, email FROM users WHERE email = ?";
     $stmt = $db->prepare($query);
@@ -33,6 +42,7 @@ if (!empty($data->email) && !empty($data->password)) {
 
     // Verifikasi Password
     if ($user && password_verify($data->password, $user['password'])) {
+        clearRateLimit('login_ip_email', $ipEmailKey);
         
         // Generate & Save New Tokens
         $token = helperRefreshMethod($user, $secretKey, $db);
@@ -45,6 +55,8 @@ if (!empty($data->email) && !empty($data->password)) {
         ]);
 
     } else {
+        recordRateLimitHit('login_ip', $clientIp, $loginWindow);
+        recordRateLimitHit('login_ip_email', $ipEmailKey, $loginWindow);
         http_response_code(401);
         echo json_encode(["status" => "error", "error" => "credentials_mismatch", "message" => "Email atau Password salah."]);
     }

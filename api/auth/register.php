@@ -4,6 +4,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 // require_once __DIR__ . '/../../database/mobile-music-player/api/connection.php';
 require_once __DIR__ . '/../../database/db.php';
 require_once __DIR__ . '/auth_jwt.php';
+require_once __DIR__ . '/../../utils/rate_limit.php';
 
 use Dotenv\Dotenv;
 
@@ -82,6 +83,11 @@ function getEmailCheck($db)
 
 function createUser($db, $secretKey)
 {
+    $clientIp = getRateLimitClientIp();
+    $registerWindow = 3600; // 1 jam
+    checkRateLimit('register_ip', $clientIp, 5, $registerWindow, 'Terlalu banyak pendaftaran dari IP ini. Silakan coba lagi nanti.');
+    recordRateLimitHit('register_ip', $clientIp, $registerWindow);
+
     // Validasi Input Dasar
     if (empty($_POST['email']) || empty($_POST['name']) || empty($_POST['password'])) {
         echo json_encode([

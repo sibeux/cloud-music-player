@@ -1,6 +1,8 @@
 <?php
 
 session_start();
+require_once __DIR__ . '/admin/users/bootstrap.php';
+requireAdminUser($db, $secretKey);
 require_once __DIR__ . '/../utils/utils.php';
 require_once __DIR__ . '/../database/mobile-music-player/api/connection.php';
 include './google-oauth-config.php';
@@ -77,9 +79,8 @@ function get_token($config, $isSuspicious)
             flock($fp, LOCK_UN); // Lepas kunci sebelum mati
             fclose($fp);
             http_response_code(500);
-            log_message($config['client_id'] . $config['client_secret'] . $config['refresh_token']);
             log_message("[ERROR] Failed to refresh access token: " . $resp);
-            die("Failed to refresh access token: " . $resp);
+            die("Failed to refresh access token.");
         }
 
         $tokenData['access_token'] = $respData['access_token'];

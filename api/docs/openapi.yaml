@@ -108,6 +108,8 @@ paths:
                     example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         '401':
           description: Invalid email or password
+        '429':
+          description: Too many failed login attempts
         '500':
           description: Server configuration error
 
@@ -144,6 +146,8 @@ paths:
           description: Registration successful
         '400':
           description: Validation error or email already exists
+        '429':
+          description: Too many registration attempts from this IP
 
   /auth/refresh.php:
     post:

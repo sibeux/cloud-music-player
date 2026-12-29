@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../cors.php';
+require_once __DIR__ . '/../admin/users/bootstrap.php';
+requireAdminUser($db, $secretKey);
 include '../../database/mobile-music-player/api/connection.php';
 
 $sql = "SELECT * FROM APIs";
