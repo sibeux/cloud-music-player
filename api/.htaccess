@@ -35,8 +35,8 @@ RewriteRule ^ %{REQUEST_URI}.php [L]
 # dan kirim ke stream_drive.php dengan query string dynamic
 # RewriteRule ^stream/(.+)$ stream_drive.php?params=$1 [QSA,L]
 
-# Prevent direct access to sensitive file types
-<FilesMatch "\.(json|log|env|bak|sql|md|txt)$">
+# Prevent direct access to sensitive file types and server logs
+<FilesMatch "(?i)(^error(_log)?$|\.(json|log|env|bak|sql|md|txt|py|pyc|ini|sh))$">
     Require all denied
 </FilesMatch>
 

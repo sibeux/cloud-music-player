@@ -41,6 +41,14 @@ function changeUserRole($db, $adminUserId, $userId, $newRole)
         $update->bind_param('si', $newRole, $userId);
         $update->execute();
         $update->close();
+
+        if ($target['role'] !== $newRole) {
+            $revoke = $db->prepare('DELETE FROM refresh_tokens WHERE user_id = ?');
+            $revoke->bind_param('i', $userId);
+            $revoke->execute();
+            $revoke->close();
+        }
+
         $db->commit();
 
         return ['user_id' => $userId, 'role' => $newRole];

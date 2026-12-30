@@ -31,6 +31,7 @@ if (!empty($data->email) && !empty($data->password)) {
 
     checkRateLimit('login_ip', $clientIp, 15, $loginWindow, 'Terlalu banyak percobaan login gagal. Coba lagi nanti.');
     checkRateLimit('login_ip_email', $ipEmailKey, 8, $loginWindow, 'Terlalu banyak percobaan login gagal untuk akun ini. Coba lagi nanti.');
+    checkRateLimit('login_email', $normalizedEmail, 12, $loginWindow, 'Terlalu banyak percobaan login gagal untuk akun ini. Coba lagi nanti.');
 
     // Cari user di database
     $query = "SELECT user_id, password, name, role, email FROM users WHERE email = ?";
@@ -43,6 +44,7 @@ if (!empty($data->email) && !empty($data->password)) {
     // Verifikasi Password
     if ($user && password_verify($data->password, $user['password'])) {
         clearRateLimit('login_ip_email', $ipEmailKey);
+        clearRateLimit('login_email', $normalizedEmail);
         
         // Generate & Save New Tokens
         $token = helperRefreshMethod($user, $secretKey, $db);
@@ -57,6 +59,7 @@ if (!empty($data->email) && !empty($data->password)) {
     } else {
         recordRateLimitHit('login_ip', $clientIp, $loginWindow);
         recordRateLimitHit('login_ip_email', $ipEmailKey, $loginWindow);
+        recordRateLimitHit('login_email', $normalizedEmail, $loginWindow);
         http_response_code(401);
         echo json_encode(["status" => "error", "error" => "credentials_mismatch", "message" => "Email atau Password salah."]);
     }

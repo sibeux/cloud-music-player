@@ -27,32 +27,11 @@ if (session_status() === PHP_SESSION_NONE) {
 
 function getEmailCheck($db)
 {
-    // KONFIGURASI RATE LIMIT
-    $max_requests = 5;
-    $time_window = 60;
-
-    if (!isset($_SESSION['last_request_time'])) {
-        $_SESSION['last_request_time'] = time();
-        $_SESSION['request_count'] = 0;
-    }
-
-    $time_elapsed = time() - $_SESSION['last_request_time'];
-
-    if ($time_elapsed > $time_window) {
-        $_SESSION['last_request_time'] = time();
-        $_SESSION['request_count'] = 0;
-    }
-
-    if ($_SESSION['request_count'] >= $max_requests) {
-        http_response_code(429);
-        echo json_encode([
-            "error" => "Terlalu banyak percobaan. Silakan coba lagi dalam 1 menit."
-        ]);
-        return;
-    }
-
-    $_SESSION['request_count']++;
-    // AKHIR RATE LIMIT
+    // Rate limit berbasis IP (tidak bisa di-bypass dengan menghapus cookie session)
+    $clientIp = getRateLimitClientIp();
+    $window = 60;
+    checkRateLimit('email_check_ip', $clientIp, 10, $window, 'Terlalu banyak percobaan. Silakan coba lagi dalam 1 menit.');
+    recordRateLimitHit('email_check_ip', $clientIp, $window);
 
     // Validasi input
     if (!isset($_POST['email'])) {
