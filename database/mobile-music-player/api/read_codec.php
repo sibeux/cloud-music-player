@@ -10,9 +10,9 @@ function checkCodecAudio($musicId, $filePath, $db, $ffprobePath): ?array
     // yang akan mengeksekusi ffprobe.
     // Ambil URL API dari Environment Variable, fallback ke localhost jika tidak ada
     $apiUrl = getenv('PYTHON_API_URL') ?: (isset($_ENV['PYTHON_API_URL']) ? $_ENV['PYTHON_API_URL'] : "http://127.0.0.1:5000/api/check_codec");
+    $apiSecret = getenv('PYTHON_API_SECRET') ?: (isset($_ENV['PYTHON_API_SECRET']) ? $_ENV['PYTHON_API_SECRET'] : '');
     $postData = json_encode([
-        'file_url' => $filePath,
-        'ffprobe_path' => $ffprobePath
+        'file_url' => $filePath
     ]);
     
     $ch = curl_init($apiUrl);
@@ -31,10 +31,14 @@ function checkCodecAudio($musicId, $filePath, $db, $ffprobePath): ?array
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+    $headers = [
         'Content-Type: application/json',
         'Content-Length: ' . strlen($postData)
-    ]);
+    ];
+    if ($apiSecret !== '') {
+        $headers[] = 'X-Internal-Api-Key: ' . $apiSecret;
+    }
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
     // Timeout sedikit lebih besar dari script python
     curl_setopt($ch, CURLOPT_TIMEOUT, 65);
     
