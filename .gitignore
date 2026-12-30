@@ -6,6 +6,15 @@ d e s k t o p . i n i
 database/SQL-DB/*
 api/doc/secret/*
 .env
+.env.*
+!.env.example
 api/image-dominant-color
 storage/logs/*.jsonl
 storage/logs/*.log
+storage/ratelimit/*.json
+docs/incidents/
+*-ssl_log*
+error_log
+api/python/__pycache__/
+api/python/error
+api/python/tmp/
