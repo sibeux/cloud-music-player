@@ -41,6 +41,7 @@ function generateToken($user, $secretKey, $db)
 
     // Generate Access Token
     $accessPayload = [
+        'type' => 'access',
         'iat' => $issuedAt,
         'exp' => $expirationTime,
         'iss' => $issuer,
@@ -58,6 +59,7 @@ function generateToken($user, $secretKey, $db)
     // Gunakan random string unik (JTI) agar tidak bisa ditebak
     $jti = bin2hex(random_bytes(32));
     $refreshPayload = [
+        'type' => 'refresh',
         'iat' => $issuedAt,
         'exp' => $issuedAt + (60 * 60 * 24), // (1 Hari)
         'iss' => $issuer,

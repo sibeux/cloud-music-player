@@ -45,13 +45,33 @@ class BearerAuth
             return null; // Guest user
         }
 
-        $token = preg_replace('/^Bearer\s+/i', '', trim($authHeader));
+        if (!preg_match('/^Bearer\s+(\S+)$/i', trim($authHeader), $matches)) {
+            if ($strict) {
+                $this->responseError("Unauthorized: Invalid authorization header");
+            }
+            return null;
+        }
+
+        $token = $matches[1];
 
         // Cek Token
         try {
             $decoded = JWT::decode($token, new Key($this->secretKey, 'HS256'));
+
+            if (!isset($decoded->exp) || !is_numeric($decoded->exp)) {
+                throw new UnexpectedValueException('Token missing exp claim');
+            }
+
+            if (($decoded->type ?? null) !== 'access') {
+                throw new UnexpectedValueException('Invalid token type');
+            }
+
+            if (!isset($decoded->sub) || !is_numeric($decoded->sub) || (int) $decoded->sub <= 0) {
+                throw new UnexpectedValueException('Invalid token subject');
+            }
+
             return json_decode(json_encode($decoded), true);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             if ($strict) {
                 $this->responseError("Unauthorized: " . $e->getMessage());
             }

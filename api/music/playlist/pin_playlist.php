@@ -1,48 +1,11 @@
 <?php
 require_once __DIR__ . '/../../cors.php';
 
-include '../../../database/mobile-music-player/api/connection.php';
-
-function setPin($db, $uid)
-{
-    $sql = "UPDATE playlist SET pin = true, date_pin = NOW() WHERE uid = '$uid'";
-
-    // Query to retrieve data from MySQL
-    $result = $db->query($sql);
-
-    // Check if the query was successful
-    if (!$result) {
-        die("Query failed: " . $db->error);
-    } else {
-        echo "Success";
-    }
-}
-
-function unPinData($db, $uid)
-{
-    $sql = "UPDATE playlist SET pin = 'false', date_pin = NULL WHERE uid = '$uid'";
-
-    // Query to retrieve data from MySQL
-    $result = $db->query($sql);
-
-    // Check if the query was successful
-    if (!$result) {
-        die("Query failed: " . $db->error);
-    } else {
-        echo "Success";
-    }
-}
-
-switch ($_GET['action']) {
-    case 'pin':
-        setPin($db, $_GET['uid']);
-        break;
-    case 'unpin':
-        unPinData($db, $_GET['uid']);
-        break;
-    default:
-        break;
-}
-
-// Close the connection
-$db->close();
+http_response_code(410);
+header('Content-Type: application/json; charset=utf-8');
+echo json_encode([
+    'status' => 'error',
+    'error' => 'gone',
+    'message' => 'Legacy pin_playlist endpoint has been disabled. Use /api/music/album/pin/ instead.'
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+exit;

@@ -26,7 +26,13 @@ if ($plainRefreshToken) {
         // Decode token untuk mendapatkan JTI
         // Kita gunakan key yang sama dengan saat encode
         $decoded = JWT::decode($plainRefreshToken, new Key($secretKey, 'HS256'));
-        $jti = $decoded->jti;
+        if (($decoded->type ?? null) !== 'refresh') {
+            http_response_code(400);
+            echo json_encode(["status" => "error", "error" => "invalid_token_type", "message" => "Token bukan refresh token"]);
+            $db->close();
+            exit;
+        }
+        $jti = $decoded->jti ?? null;
 
         if ($jti) {
             // Hapus dari database berdasarkan JTI

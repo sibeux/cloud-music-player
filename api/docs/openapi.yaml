@@ -434,47 +434,40 @@ paths:
     get:
       tags:
         - Playlists
-      summary: Get user playlists
-      description: Fetches playlist collection with pinned status and track counts.
+      summary: Get user recently played tracks (legacy playlist modes disabled)
+      description: >
+        Returns recently played tracks for the authenticated user when `recents_music` is provided.
+        Requesting another user's history requires the `admin` role.
+        All legacy playlist/category/album query modes have been disabled and return `410 Gone`.
+      security:
+        - bearerAuth: []
       parameters:
-        - name: sort
+        - name: recents_music
           in: query
-          required: false
+          required: true
           schema:
-            type: string
-            enum: [uid, title]
-        - name: filter
-          in: query
-          required: false
-          schema:
-            type: string
+            type: integer
+          description: Target user ID (defaults to authenticated user; other user IDs require admin role)
       responses:
         '200':
-          description: List of playlists
+          description: Recently played songs
+        '401':
+          description: Unauthorized (missing, expired, or non-access Bearer token)
+        '403':
+          description: Forbidden (requesting another user's recents without admin role)
+        '410':
+          description: Legacy playlist modes have been disabled
 
   /favorite:
     get:
+      deprecated: true
       tags:
         - Favorites & Recents
-      summary: Toggle favorite song
-      description: Updates favorite status of a music track.
-      parameters:
-        - name: _favorite
-          in: query
-          required: true
-          schema:
-            type: integer
-            enum: [0, 1]
-          description: Favorite flag (1 for favorite, 0 to unfavorite)
-        - name: _id
-          in: query
-          required: true
-          schema:
-            type: integer
-          description: ID of the music track
+      summary: Legacy favorite endpoint (disabled)
+      description: Legacy favorite endpoint has been permanently disabled.
       responses:
-        '200':
-          description: Favorite status updated
+        '410':
+          description: Gone — legacy favorite endpoint has been disabled
 
   /recents_music:
     post:

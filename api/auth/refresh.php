@@ -47,10 +47,18 @@ try {
     $jti = $decoded->jti ?? null;
     $userId = $decoded->sub ?? null;
 
+    if (!isset($decoded->exp) || !is_numeric($decoded->exp)) {
+        throw new UnexpectedValueException("Refresh token tidak memiliki exp.");
+    }
+
+    if (($decoded->type ?? null) !== 'refresh') {
+        throw new UnexpectedValueException("Tipe token tidak valid untuk refresh.");
+    }
+
     if (!$jti || !$userId) {
         throw new UnexpectedValueException("Payload refresh token tidak lengkap.");
     }
-} catch (Exception $e) {
+} catch (Throwable $e) {
     error_log("Refresh JWT Decode Error: " . $e->getMessage());
     http_response_code(401);
     echo json_encode([
@@ -68,7 +76,7 @@ try {
     $inTransaction = true;
 
     $hashedOldToken = hash('sha256', $oldRefreshToken);
-    $stmt = $db->prepare("SELECT user_id FROM refresh_tokens WHERE jti = ? AND token_hash = ? AND is_revoked = 0 LIMIT 1 FOR UPDATE");
+    $stmt = $db->prepare("SELECT user_id FROM refresh_tokens WHERE jti = ? AND token_hash = ? AND is_revoked = 0 AND expires_at > NOW() LIMIT 1 FOR UPDATE");
     if (!$stmt) {
         throw new RuntimeException("DB prepare failed: " . $db->error);
     }
