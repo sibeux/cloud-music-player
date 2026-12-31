@@ -86,6 +86,7 @@ def check_codec():
     # Never accept ffprobe_path from client input.
     ffprobe_path = _get_setting('FFPROBE_PATH', 'ffprobe')
     if os.path.basename(ffprobe_path) not in ('ffprobe', 'ffprobe.exe'):
+        app.logger.error("check_codec misconfigured FFPROBE_PATH basename: %s", os.path.basename(ffprobe_path))
         return jsonify({"error": "service_misconfigured"}), 500
 
     command = [
@@ -94,7 +95,7 @@ def check_codec():
         "-show_streams",
         "-show_format",
         "-print_format", "json",
-        "--",
+        "-i",
         file_url.strip(),
     ]
 
@@ -109,16 +110,29 @@ def check_codec():
         )
 
         if result.returncode != 0:
+            app.logger.error(
+                "check_codec ffprobe failed (rc=%s, path=%s): %s",
+                result.returncode,
+                ffprobe_path,
+                (result.stderr or '').strip()[:500],
+            )
             return jsonify({"error": "ffprobe_failed"}), 500
 
         metadata = json.loads(result.stdout)
         return jsonify(metadata), 200
 
     except subprocess.TimeoutExpired:
+        app.logger.error("check_codec ffprobe timed out for host=%s", urlparse(file_url.strip()).hostname)
         return jsonify({"error": "ffprobe_timeout"}), 504
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        app.logger.error(
+            "check_codec invalid JSON from ffprobe (%s): %s",
+            exc,
+            (result.stdout or '').strip()[:500],
+        )
         return jsonify({"error": "invalid_ffprobe_output"}), 500
     except Exception:
+        app.logger.exception("check_codec unexpected error (ffprobe_path=%s)", ffprobe_path)
         return jsonify({"error": "internal_server_error"}), 500
 
 

@@ -43,6 +43,8 @@ function checkCodecAudio($musicId, $filePath, $db, $ffprobePath): ?array
     curl_setopt($ch, CURLOPT_TIMEOUT, 65);
     
     $output = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
     curl_close($ch);
     
     $metadata = json_decode($output, true);
@@ -65,7 +67,12 @@ function checkCodecAudio($musicId, $filePath, $db, $ffprobePath): ?array
 
     if (json_last_error() !== JSON_ERROR_NONE || $audioStream === null) {
         $logFile = __DIR__ . '/custom.log';
-        $message = ["error" => "[ERROR] Gagal mendapatkan stream audio valid dari ffprobe.", "ffprobe_output" => $output];
+        $message = [
+            "error" => "[ERROR] Gagal mendapatkan stream audio valid dari ffprobe.",
+            "http_code" => $httpCode,
+            "curl_error" => $curlError,
+            "ffprobe_output" => $output,
+        ];
         file_put_contents($logFile, date('[Y-m-d H:i:s] ') . json_encode($message) . "\n", FILE_APPEND);
         // die(); // Menghentikan seluruh skrip php
     } else {
